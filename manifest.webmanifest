@@ -1,0 +1,44 @@
+{
+    "name": "枕梦记账 PILLOWDREAM Ledger",
+    "short_name": "枕梦记账",
+    "description": "个人记账与财务报表，黑白极简，数据自持。",
+    "id": "./",
+    "start_url": "./index.php?r=dashboard",
+    "scope": "./",
+    "display": "standalone",
+    "display_override": ["standalone", "minimal-ui"],
+    "orientation": "portrait-primary",
+    "background_color": "#f6f6f4",
+    "theme_color": "#111111",
+    "lang": "zh-CN",
+    "dir": "ltr",
+    "categories": ["finance", "productivity"],
+    "icons": [
+        {
+            "src": "assets/icons/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "assets/icons/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "记一笔",
+            "short_name": "记一笔",
+            "url": "./index.php?r=transactions",
+            "icons": [{"src": "assets/icons/icon-192.png", "sizes": "192x192"}]
+        },
+        {
+            "name": "报表",
+            "short_name": "报表",
+            "url": "./index.php?r=reports",
+            "icons": [{"src": "assets/icons/icon-192.png", "sizes": "192x192"}]
+        }
+    ]
+}

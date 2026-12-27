@@ -1,0 +1,21 @@
+# 本地配置（含数据库密码与 cron_token）
+/config/config.php
+
+# 运行产物
+/storage/backups/*
+!/storage/backups/.gitkeep
+/storage/reports/*
+!/storage/reports/.gitkeep
+/storage/logs/*
+!/storage/logs/.gitkeep
+/storage/uploads/*
+!/storage/uploads/.gitkeep
+/storage/updates/*
+!/storage/updates/.gitkeep
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
