@@ -26,7 +26,7 @@ $recentAll = fetch_transactions($uid, parse_tx_filters(['period' => 'all']), 7);
 $cnt = $cur['count'];
 $daysPassed = max(1, (int)date('j'));
 $avgDay = $cur['expense'] / $daysPassed;
-$maxRow = one("SELECT MAX(amount) AS m FROM transactions WHERE user_id = ? AND type='expense' AND occurred_at BETWEEN ? AND ?", [$uid, $monthStart, $monthEnd]);
+$maxRow = one("SELECT MAX(amount) AS m FROM transactions WHERE ledger_id = ? AND type='expense' AND occurred_at BETWEEN ? AND ?", [ledger_id($uid), $monthStart, $monthEnd]);
 $topCat = $breakdown[0] ?? null;
 
 $sym = setting('currency_symbol', '¥', 0);
@@ -59,7 +59,8 @@ ob_start(); ?>
     <?php foreach (array_slice($accounts, 0, 3) as $a): ?>
         <div class="acct-item">
             <i class="acct-dot"></i>
-            <span class="acct-name"><?= e($a['name']) ?><small><?= e(['cash' => '现金', 'bank' => '银行卡', 'alipay' => '支付宝', 'wechat' => '微信', 'credit' => '信用', 'investment' => '投资', 'other' => '其他'][$a['type']] ?? $a['type']) ?></small></span>
+            <?php $typeLabel = ['cash' => '现金', 'bank' => '银行卡', 'alipay' => '支付宝', 'wechat' => '微信', 'credit' => '信用', 'investment' => '投资', 'other' => '其他'][$a['type']] ?? $a['type']; ?>
+            <span class="acct-name"><?= e($a['name']) ?><?php if ($typeLabel !== $a['name']): ?><small><?= e($typeLabel) ?></small><?php endif; ?></span>
             <span class="acct-bal"><?= e(money($a['balance'])) ?></span>
         </div>
     <?php endforeach; ?>

@@ -25,7 +25,7 @@ $suggestions = [
 <div class="page-head">
     <div>
         <h1>AI 助手</h1>
-        <p class="sub">用一句话查账、记账、出报表 · 模型 <?= e($model) ?></p>
+        <p class="sub">用一句话查账、记账、出报表 · <?= e(ledger_name()) ?> · <?= e($model) ?></p>
     </div>
     <div class="page-actions">
         <span class="badge <?= $configured ? 'dark' : 'line' ?>"><?= $configured ? '已连接 DeepSeek' : '未配置 API Key' ?></span>

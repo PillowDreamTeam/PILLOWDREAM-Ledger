@@ -52,7 +52,7 @@ class Ai
         }
         $persona = trim((string)setting('ai_persona', '', $userId));
 
-        $ctx = "当前用户：{$name}\n今天：" . date('Y-m-d') . "（" . date('Y') . "年" . date('n') . "月）\n"
+        $ctx = "当前账本：" . ledger_name() . "\n当前用户：{$name}\n今天：" . date('Y-m-d') . "（" . date('Y') . "年" . date('n') . "月）\n"
             . "账户余额：" . ($accLines ? implode('；', $accLines) : '暂无账户') . "；总资产 " . money($assets) . "\n"
             . "本月（" . date('Y-m') . "）：收入 " . money($totals['income']) . "，支出 " . money($totals['expense']) . "，结余 " . money($totals['net']) . "\n"
             . "本月支出前三：" . ($topText ? implode('、', $topText) : '暂无') . "\n"

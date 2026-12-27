@@ -6,7 +6,7 @@ $qaCats = category_tree($uid);
 $qaReturn = $_SERVER['REQUEST_URI'] ?? url('dashboard');
 ?>
 <dialog class="sheet" id="quickAdd">
-    <form method="post" action="<?= e(url('transactions', ['action' => 'create'])) ?>" class="sheet-form" enctype="multipart/form-data" data-quick-form>
+    <form method="post" action="<?= e(url('transactions', ['action' => 'create'])) ?>" class="sheet-form" enctype="multipart/form-data" data-quick-form data-tx-form>
         <?= csrf_field() ?>
         <input type="hidden" name="_return" value="<?= e($qaReturn) ?>">
         <div class="sheet-head">

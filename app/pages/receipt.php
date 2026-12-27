@@ -8,8 +8,8 @@ $tx = one(
      LEFT JOIN accounts a ON a.id = t.account_id
      LEFT JOIN accounts ta ON ta.id = t.to_account_id
      LEFT JOIN categories c ON c.id = t.category_id
-     WHERE t.id = ? AND t.user_id = ?',
-    [$id, $uid]
+     WHERE t.id = ? AND t.ledger_id = ?',
+    [$id, ledger_id($uid)]
 );
 if (!$tx) {
     http_response_code(404);
@@ -27,7 +27,7 @@ $sym = setting('currency_symbol', '¥', 0);
     </div>
     <div class="page-actions">
         <a class="btn btn-ghost btn-sm" href="<?= e(url('transactions')) ?>">返回流水</a>
-        <?php if (Auth::can('tx.edit')): ?>
+        <?php if (can_ledger('tx.edit')): ?>
             <a class="btn btn-dark btn-sm" href="<?= e(url('transactions', ['action' => 'edit', 'id' => $tx['id']])) ?>"><?= icon('edit', 15) ?> 编辑记录</a>
         <?php endif; ?>
     </div>
@@ -55,14 +55,19 @@ $sym = setting('currency_symbol', '¥', 0);
     <?php else: ?>
         <div class="receipt-gallery">
             <?php foreach ($atts as $att): ?>
-                <a class="receipt-file" href="<?= e(url('attachment', ['id' => $att['id'], 'download' => 1])) ?>" target="_blank" rel="noopener">
+                <a class="receipt-file"
+                   href="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>"
+                   data-preview-url="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>"
+                   data-preview-type="<?= str_starts_with((string)$att['mime'], 'image/') ? 'image' : 'pdf' ?>"
+                   data-preview-name="<?= e($att['original_name']) ?>"
+                   data-preview-download="<?= e(url('attachment', ['id' => $att['id'], 'download' => 1])) ?>">
                     <?php if (str_starts_with((string)$att['mime'], 'image/')): ?>
                         <img src="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>" alt="<?= e($att['original_name']) ?>" loading="lazy">
                     <?php else: ?>
                         <span class="receipt-pdf"><?= icon('file', 30) ?><em>PDF</em></span>
                     <?php endif; ?>
                     <span class="receipt-name"><?= e($att['original_name']) ?></span>
-                    <span class="receipt-size"><?= e(Attachments::humanSize((int)$att['size'])) ?></span>
+                    <span class="receipt-size"><?= e(Attachments::humanSize((int)$att['size'])) ?> · 点击预览</span>
                 </a>
             <?php endforeach; ?>
         </div>

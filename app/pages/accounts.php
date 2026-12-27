@@ -3,7 +3,7 @@
 $uid = (int)Auth::id();
 $action = (string)input('action');
 $id = (int)input('id');
-$canManage = Auth::can('account.manage');
+$canManage = can_ledger('account.manage');
 if ($action === 'edit' && !$canManage) {
     flash('没有权限修改账户', 'err');
     redirect(url('accounts'));
@@ -27,27 +27,28 @@ if (is_post()) {
             $note = mb_substr(trim((string)input('note')), 0, 200);
             $sort = (int)input('sort', 0);
             if ($action === 'create') {
-                q('INSERT INTO accounts (user_id, name, type, initial_balance, note, sort, created_at) VALUES (?,?,?,?,?,?,?)',
-                    [$uid, $name, $type, $initial, $note, $sort, now()]);
+                q('INSERT INTO accounts (user_id, ledger_id, name, type, initial_balance, note, sort, created_at) VALUES (?,?,?,?,?,?,?,?)',
+                    [$uid, ledger_id($uid), $name, $type, $initial, $note, $sort, now()]);
                 flash('账户已创建');
             } else {
-                q('UPDATE accounts SET name=?, type=?, initial_balance=?, note=?, sort=? WHERE id=? AND user_id=?',
-                    [$name, $type, $initial, $note, $sort, $id, $uid]);
+                q('UPDATE accounts SET name=?, type=?, initial_balance=?, note=?, sort=? WHERE id=? AND ledger_id=?',
+                    [$name, $type, $initial, $note, $sort, $id, ledger_id($uid)]);
                 flash('账户已更新');
             }
             redirect(url('accounts'));
         }
         if ($action === 'archive' && $id > 0) {
-            q('UPDATE accounts SET archived = 1 - archived WHERE id = ? AND user_id = ?', [$id, $uid]);
+            q('UPDATE accounts SET archived = 1 - archived WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
             flash('账户状态已切换');
             redirect(url('accounts'));
         }
         if ($action === 'delete' && $id > 0) {
-            $used = (int)scalar('SELECT COUNT(*) FROM transactions WHERE user_id=? AND (account_id=? OR to_account_id=?)', [$uid, $id, $id], 0);
+            $lid = ledger_id($uid);
+            $used = (int)scalar('SELECT COUNT(*) FROM transactions WHERE ledger_id=? AND (account_id=? OR to_account_id=?)', [$lid, $id, $id], 0);
             if ($used > 0) {
                 flash('该账户下还有 ' . $used . ' 笔流水，无法删除。可以改为「归档」。', 'err');
             } else {
-                q('DELETE FROM accounts WHERE id = ? AND user_id = ?', [$id, $uid]);
+                q('DELETE FROM accounts WHERE id = ? AND ledger_id = ?', [$id, $lid]);
                 flash('账户已删除');
             }
             redirect(url('accounts'));
@@ -60,7 +61,7 @@ if (is_post()) {
 
 $edit = null;
 if ($action === 'edit' && $id > 0) {
-    $edit = one('SELECT * FROM accounts WHERE id = ? AND user_id = ?', [$id, $uid]);
+    $edit = one('SELECT * FROM accounts WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
     if (!$edit) {
         flash('账户不存在', 'err');
         redirect(url('accounts'));
@@ -118,7 +119,7 @@ $sym = setting('currency_symbol', '¥', 0);
     <div class="dash stats-grid" style="margin-bottom:16px">
         <div class="card span-4"><div class="stat"><span class="stat-label">账户总余额</span><span class="stat-value"><?= e($sym) ?> <?= e(money($assets)) ?></span><span class="stat-sub"><?= count($accounts) - $archivedCount ?> 个使用中<?= $archivedCount ? ' · ' . $archivedCount . ' 个已归档' : '' ?></span></div></div>
         <div class="card span-4"><div class="stat"><span class="stat-label">账户数量</span><span class="stat-value"><?= count($accounts) ?></span><span class="stat-sub">按类型自动汇总</span></div></div>
-        <div class="card span-4"><div class="stat"><span class="stat-label">数据归属</span><span class="stat-value" style="font-size:20px">仅你可见</span><span class="stat-sub">所有账户均按用户隔离</span></div></div>
+        <div class="card span-4"><div class="stat"><span class="stat-label">数据归属</span><span class="stat-value" style="font-size:20px"><?= e(ledger_name()) ?></span><span class="stat-sub">仅当前账本成员可见</span></div></div>
     </div>
 
     <div class="card">

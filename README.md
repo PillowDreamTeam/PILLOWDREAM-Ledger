@@ -1,7 +1,7 @@
 # 枕梦记账 PILLOWDREAM Ledger
 
 一套自托管的黑白极简记账系统，PHP + MySQL，零 Composer 依赖，上传即用。
-账户、流水、多级分类、年度计划、待收待支、定时记账、报表与 Excel、邮件月报、SQL 备份、多用户权限，以及可调用 DeepSeek 的 AI 财务助手，都在同一个程序里。
+多账本、团队共享、账户、流水、多级分类、年度计划、待收待支、定时记账、报表与 Excel、邮件月报、SQL 备份、多用户权限、自定义外观，以及可调用 DeepSeek 的 AI 财务助手，都在同一个程序里。
 
 ![概览](docs/screenshots/dashboard.png)
 
@@ -10,23 +10,26 @@
 | 模块 | 已实现 |
 | --- | --- |
 | 记账管理 | 多账户（现金 / 银行卡 / 支付宝 / 微信 / 信用 / 投资）、收入 / 支出 / 转账（含手续费）、多级分类、明细流水、定时记账规则、每笔流水上传凭据 |
+| 账本与团队 | 多账本隔离，每个账本独立账户与分类；团队账本邀请成员，按只读 / 可记账 / 可管理共享；所有者管理成员与权限 |
 | 数据筛选 | 时间（本月 / 上月 / 本年 / 自定义）、账户、分类、备注关键词、金额区间、收支类型，可组合筛选 |
 | 报表 | 月度账单、按条件生成报表、每日收支折线、分类占比、账户流动、打印、Excel 导出、每月自动生成上月 Excel 并邮件发送 |
-| 消息推送 | SQL 备份（手动 / 自动 / 还原前快照）、Excel 邮件推送、站内通知中心（未读、全部已读、清理） |
-| 安全 | 登录认证、多用户、三角色 + 自定义权限、CSRF、登录失败限流、数据按用户隔离、JSON / SQL 自主导出、凭据文件按用户隔离 |
+| 消息推送 | SQL 备份（手动 / 自动 / 还原前快照）、Excel 邮件推送、站内通知中心（未读、全部已读、清理）、管理员群发 |
+| 安全 | 登录认证、多用户、三角色 + 自定义权限、CSRF、登录失败限流、站点权限与账本权限双重校验、JSON / SQL 自主导出、凭据按账本隔离 |
 | AI | 设置 DeepSeek API Key 后，对话查账、记账、转账、查预算 / 债务、生成并导出报表（Function Calling） |
 | 主界面 | 卡片化概览：总资产、本月收入 / 支出 / 结余、收支趋势、支出构成、年度计划、待收待支、账户存余、最近流水、本月概览；显示 / 隐藏、宽度、顺序均可自定义 |
+| 外观 | 管理员可上传 favicon（PNG / ICO / JPG）并填写全站自定义 CSS；登录页与站内同步生效 |
+| 发消息 | 管理员向全部或指定成员发站内通知，或通过 SMTP 发送站外邮件；支持标题、正文、站内链接与通知级别 |
 | 界面 | 黑白极简、深浅色主题、桌面侧栏、移动端底部导航 + 悬浮记账 + 底部弹层 |
 | 自适应 | 1440 / 1024 / 768 / 390 宽度适配，表格与图表自适应 |
 | 手机端 | PWA：manifest、Service Worker、独立窗口、图标、安全区适配，可嵌入 App WebView |
-| 凭据 | 每笔流水最多 5 份 PDF / PNG / JPG，单张 ≤10MB；列表回形针标记、凭据查看页、图片预览、PDF 下载、编辑页删除 |
+| 凭据 | 每笔最多 5 份 PDF / PNG / JPG，单张 ≤10MB；先上传后记账并显示步骤进度；图片与 PDF 可在站内弹窗预览；编辑页删除 |
 | 更新 | 后台「设置 → 系统更新」上传 zip 更新包；自动备份代码与数据库、校验路径与版本、执行增量 SQL、失败回滚代码、保留更新记录 |
 
-更多截图：[移动端概览](docs/screenshots/mobile-dashboard.png) · [报表](docs/screenshots/reports.png) · [登录](docs/screenshots/login.png) · [系统更新](docs/screenshots/settings-update.png) · [凭据查看](docs/screenshots/receipt.png)
+更多截图：[移动端概览](docs/screenshots/mobile-dashboard.png) · [流水](docs/screenshots/transactions.png) · [报表](docs/screenshots/reports.png) · [账本与团队](docs/screenshots/ledgers.png) · [外观设置](docs/screenshots/settings-appearance.png) · [系统更新](docs/screenshots/settings-update.png) · [凭据查看](docs/screenshots/receipt.png) · [附件预览](docs/screenshots/attachment-preview.png) · [手机团队页](docs/screenshots/mobile-ledgers.png)
 
 ## 环境要求
 
-- PHP **8.1+**（开发验证于 8.3）
+- PHP **8.1+**（本轮实测于 PHP 8.1 / MariaDB 10.6）
 - MySQL **5.7+** / MariaDB **10.3+**
 - PHP 扩展：`pdo_mysql`、`mbstring`、`zip`、`curl`、`openssl`、`json`、`fileinfo`、`gd`（图标与导出不强制 gd，但建议开启）
 - Web 服务器：Nginx 或 Apache（也支持 PHP 内置服务器做本地预览）
@@ -42,7 +45,7 @@
    ```
 3. 浏览器访问 `https://你的域名/install.php`。
 4. 填写数据库地址、库名、账号密码，创建管理员（用户名 3–30 位字母数字下划线，密码至少 8 位）。
-5. 安装程序会建 **15 张表**、默认角色、24 个常用分类、4 个默认账户，创建 `storage/uploads`（凭据）与 `storage/updates`（更新包临时区），并写入 `config/config.php` 与随机 `cron_token`。
+5. 安装程序会建 **17 张表**、默认角色、43 个常用分类、4 个默认账户，并创建默认账本「我的账本」，创建 `storage/uploads`（凭据与 pending 暂存区）、`storage/brand`（站点图标）与 `storage/updates`（更新包临时区），并写入 `config/config.php` 与随机 `cron_token`。
 6. **安装完成后删除 `install.php`**，并按下一节禁止访问 `config/`、`storage/`、`sql/`。
 
 本地快速预览：
@@ -114,7 +117,7 @@ server {
 - 密钥在安装时生成，保存在 `config/config.php` 的 `app.cron_token`；设置页「运行信息」会显示完整命令。
 - 也支持 URL 触发：`https://你的域名/cron.php?token=...`（不推荐把密钥写进公开日志）。
 - 手动执行：`php cron.php --token=...`，会输出每条规则与备份 / 月报结果。
-- 自动月报在「设置 → 邮件与月报」开启，可设置每月第几天、几点发送；发送给当前管理员的邮箱，附件为上月 `.xlsx`。
+- 自动月报在「设置 → 邮件与月报」开启，可设置每月第几天、几点发送；按账本分别生成上月 `.xlsx`，默认发送给账本所有者的邮箱。
 
 ## AI 助手（DeepSeek）
 
@@ -126,7 +129,7 @@ server {
    - 「把 11 月的报表导出来」
    - 「今年餐饮预算还剩多少？」
 
-实现方式为标准 OpenAI 兼容 `chat/completions` + Function Calling，AI 只能读写**当前登录用户**的数据；删除流水仍需在流水页手动操作。Key 以明文保存在你自己的 `settings` 表中，请限制数据库与 `config/` 的访问权限。
+实现方式为标准 OpenAI 兼容 `chat/completions` + Function Calling，AI 只读写**当前账本**的数据，并受站点权限与账本角色双重限制；删除流水仍需在流水页手动操作。Key 以明文保存在你自己的 `settings` 表中，请限制数据库与 `config/` 的访问权限。
 
 ## 邮件与自动月报
 
@@ -153,8 +156,9 @@ server {
 - 支持 **PDF、PNG、JPG / JPEG**；单张 ≤10MB，每笔最多 5 份。
 - 文件保存在 `storage/uploads/年/月/`，数据库 `attachments` 表只记录相对路径、原始文件名、MIME 与大小；不会把二进制塞进数据库。
 - 上传时会同时校验扩展名、`finfo` MIME、PDF 文件头 `%PDF-`、图片 `getimagesize`，并把文件权限设为 `640`。
-- 流水列表用回形针显示凭据份数，点开进入「记账凭据」页：图片直接预览，PDF 以卡片下载。
-- 凭据按登录用户隔离；只有本人能打开 `index.php?r=attachment&id=...`。删除流水会一并删除凭据文件。
+- 流水列表用回形针显示凭据份数，点开进入「记账凭据」页：图片与 PDF 都可弹窗预览，也可下载。
+- 记账时若选择了附件，浏览器会先把文件上传到 `storage/uploads/pending/<token>/`，页面显示「第 1 步 / 共 2 步」与百分比；上传完成后再提交账目，避免长时间白等。
+- 凭据按账本隔离；只有账本成员能打开 `index.php?r=attachment&id=...`。删除流水会一并删除凭据文件。
 - 编辑流水时可继续新增凭据，也可在「已上传凭据」中逐份删除。
 
 > 生产环境应把 `storage/` 配成禁止 Web 直接访问；程序自己的附件路由会校验登录与归属。Nginx 配置已包含该规则。
@@ -170,7 +174,7 @@ zip 根目录（或只有一层子目录）必须包含 `manifest.json`：
 ```json
 {
   "product": "pillowdream-ledger",
-  "version": "1.0.1",
+  "version": "1.1.1",
   "notes": "本次更新说明"
 }
 ```
@@ -183,7 +187,7 @@ zip 根目录（或只有一层子目录）必须包含 `manifest.json`：
 制作示例（从源码根目录执行，不要带 `config/`、`storage/` 和点文件）：
 
 ```bash
-zip -r pillowdream-ledger-1.0.1.zip \
+zip -r pillowdream-ledger-1.1.1.zip \
   manifest.json VERSION index.php cron.php install.php README.md \
   manifest.webmanifest sw.js app assets docs sql
 ```
@@ -196,16 +200,29 @@ zip -r pillowdream-ledger-1.0.1.zip \
 4. 成功后写入 `updates` 表并在页面下方显示记录；失败时尝试用代码备份回滚，同时记录失败原因。
 
 > 更新包只改程序文件，不会覆盖数据库中的账目。涉及表结构变更时请把增量 SQL 放进 `sql/migrations/`；数据库迁移失败无法自动回滚，更新前请保留 `pre_update` 备份。
+>
+> 更新刚完成后的第一次页面请求可能仍由旧版 PHP 缓存执行；如果界面还是旧版，刷新一次即可。结构迁移尚未完成时会出现「正在完成升级」等待页，并在 2 秒后自动刷新。
 
 ## 权限
 
-| 角色 | 默认权限 |
+| 站点角色 | 默认权限 |
 | --- | --- |
-| 管理员 | 全部（`*`） |
+| 管理员 | 全部（`*`），可发消息、改外观、管用户 |
 | 记账员 | 查看 / 记账、账户、分类、报表查看与导出、AI、预算、债务 |
 | 只读成员 | 查看流水、查看报表 |
 
-权限键共 12 个：`tx.view`、`tx.edit`、`account.manage`、`category.manage`、`budget.manage`、`debt.manage`、`recurring.manage`、`report.view`、`report.export`、`ai.use`、`settings.manage`、`user.manage`。管理员可在「用户与权限」里修改角色权限或为单个用户分配角色。
+权限键共 13 个：`tx.view`、`tx.edit`、`account.manage`、`category.manage`、`budget.manage`、`debt.manage`、`recurring.manage`、`report.view`、`report.export`、`ai.use`、`message.send`、`settings.manage`、`user.manage`。管理员可在「用户与权限」里修改角色权限或为单个用户分配角色。
+
+账本角色独立于站点角色：
+
+| 账本角色 | 能力 |
+| --- | --- |
+| 所有者 owner | 改名、归档、邀请 / 调整 / 移除成员，拥有全部账本数据权限 |
+| 可管理 manager | 记账、账户、分类、预算、债务、定时记账，不能管理成员 |
+| 可记账 editor | 新增 / 修改流水、查看报表 |
+| 只读 viewer | 查看流水与报表 |
+
+> 两套权限同时生效。例如站点「只读成员」即使被设为账本「可记账」，也不能新增流水。
 
 ## 手机端与嵌入 App
 
@@ -239,15 +256,17 @@ pillowdream-ledger/
 │  ├─ Mailer.php          # 原生 SMTP
 │  ├─ Backup.php          # SQL 导出 / 还原
 │  ├─ Ai.php / AiTools.php# DeepSeek 与账本工具
-│  ├─ Attachments.php    # 凭据校验、存储、读取、删除
+│  ├─ Ledger.php         # 多账本、团队成员与账本权限
+│  ├─ Branding.php       # favicon 与自定义 CSS
+│  ├─ Attachments.php    # 凭据校验、暂存、绑定、读取、删除
 │  ├─ Schema.php         # 结构版本与增量迁移
 │  ├─ Updater.php        # 更新包校验、备份、应用与回滚
 │  ├─ pages/              # 各页面控制器
 │  └─ views/              # 布局、图标、错误页
 ├─ assets/css|js|icons/   # 样式、交互、SVG 图表、PWA 图标
 ├─ config/config.sample.php
-├─ sql/schema.sql         # 15 张表
-├─ storage/               # backups / reports / logs / uploads / updates
+├─ sql/schema.sql         # 17 张表
+├─ storage/               # backups / reports / logs / uploads / brand / updates
 └─ docs/screenshots/
 ```
 
@@ -285,6 +304,17 @@ pillowdream-ledger/
 
 ## 版本记录
 
+### 1.1.0 · 2026-12-27
+
+- 新增多账本：每个账本独立账户、分类、流水、预算、债务与定时记账；侧栏与手机顶部可直接切换。
+- 新增团队账本：成员按「只读 / 可记账 / 可管理」共享，所有者可邀请、调整权限、移除成员；站点权限与账本权限同时生效。
+- 数据库结构升级到 v3，新增 `ledgers`、`ledger_members` 两张表，并为 6 张业务表补充 `ledger_id`；共 17 张表，旧库自动迁移数据。
+- 新增管理员外观设置：favicon（PNG / ICO / JPG）与全站自定义 CSS，登录页同步生效。
+- 新增管理员发消息：向全部或指定成员发站内通知，或通过 SMTP 发邮件。
+- 凭据改为「先上传、后记账」：AJAX 上传并显示步骤、百分比与提示，记账等待时间明显缩短；PDF 与图片均支持站内弹窗预览。
+- 自动月报改为按账本生成，账号数据导出覆盖本人可访问的全部账本。
+- 手机端适配账本切换条、团队卡片与成员表，修复窄屏表格溢出。
+
 ### 1.0.0 · 2026-12-27
 
 - 品牌统一为 **PILLOWDREAM Ledger / 枕梦记账**，侧栏、登录页、安装向导、报表、导出、备份、邮件、PWA 全部换新。
@@ -296,4 +326,4 @@ pillowdream-ledger/
 
 ---
 
-版本 **1.0.0** · 黑白极简，账目自有。
+版本 **1.1.0** · 黑白极简，账目自有。

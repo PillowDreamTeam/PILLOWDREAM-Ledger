@@ -3,9 +3,15 @@
 $uid = (int)Auth::id();
 $action = (string)input('action');
 $id = (int)input('id');
+$canManage = can_ledger('debt.manage');
 
+if ($action === 'edit' && !$canManage) {
+    flash('当前账本没有待收待支权限', 'err');
+    redirect(url('debts'));
+}
 if (is_post()) {
     verify_csrf();
+    if (!$canManage) { http_response_code(403); exit('当前账本没有待收待支权限'); }
     try {
         if ($action === 'create' || $action === 'update') {
             $amount = round((float)input('amount', 0), 2);
@@ -21,23 +27,23 @@ if (is_post()) {
             $due = $due !== '' ? date('Y-m-d', strtotime($due) ?: time()) : null;
             $note = mb_substr(trim((string)input('note')), 0, 200);
             if ($action === 'create') {
-                q('INSERT INTO debts (user_id, direction, counterparty, amount, due_date, note, created_at) VALUES (?,?,?,?,?,?,?)',
-                    [$uid, $direction, $counterparty, $amount, $due, $note, now()]);
+                q('INSERT INTO debts (user_id, ledger_id, direction, counterparty, amount, due_date, note, created_at) VALUES (?,?,?,?,?,?,?,?)',
+                    [$uid, ledger_id($uid), $direction, $counterparty, $amount, $due, $note, now()]);
                 flash('已添加');
             } else {
-                q('UPDATE debts SET direction=?, counterparty=?, amount=?, due_date=?, note=? WHERE id=? AND user_id=?',
-                    [$direction, $counterparty, $amount, $due, $note, $id, $uid]);
+                q('UPDATE debts SET direction=?, counterparty=?, amount=?, due_date=?, note=? WHERE id=? AND ledger_id=?',
+                    [$direction, $counterparty, $amount, $due, $note, $id, ledger_id($uid)]);
                 flash('已更新');
             }
             redirect(url('debts'));
         }
         if ($action === 'settle' && $id > 0) {
-            q("UPDATE debts SET status = IF(status='open','done','open'), done_at = IF(status='open', NOW(), NULL) WHERE id = ? AND user_id = ?", [$id, $uid]);
+            q("UPDATE debts SET status = IF(status='open','done','open'), done_at = IF(status='open', NOW(), NULL) WHERE id = ? AND ledger_id = ?", [$id, ledger_id($uid)]);
             flash('状态已更新');
             redirect(url('debts'));
         }
         if ($action === 'delete' && $id > 0) {
-            q('DELETE FROM debts WHERE id = ? AND user_id = ?', [$id, $uid]);
+            q('DELETE FROM debts WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
             flash('已删除');
             redirect(url('debts'));
         }
@@ -49,7 +55,7 @@ if (is_post()) {
 
 $edit = null;
 if ($action === 'edit' && $id > 0) {
-    $edit = one('SELECT * FROM debts WHERE id = ? AND user_id = ?', [$id, $uid]);
+    $edit = one('SELECT * FROM debts WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
     if (!$edit) {
         flash('记录不存在', 'err');
         redirect(url('debts'));
@@ -57,7 +63,7 @@ if ($action === 'edit' && $id > 0) {
 }
 
 $summary = debt_summary($uid);
-$closed = all("SELECT * FROM debts WHERE user_id = ? AND status = 'done' ORDER BY done_at DESC LIMIT 50", [$uid]);
+$closed = all("SELECT * FROM debts WHERE ledger_id = ? AND status = 'done' ORDER BY done_at DESC LIMIT 50", [ledger_id($uid)]);
 $sym = setting('currency_symbol', '¥', 0);
 $form = $edit ?: ['direction' => 'in', 'counterparty' => '', 'amount' => '', 'due_date' => '', 'note' => ''];
 ?>
@@ -68,7 +74,7 @@ $form = $edit ?: ['direction' => 'in', 'counterparty' => '', 'amount' => '', 'du
         <p class="sub">借出去的、欠别人的，单独记在这里，不混淆日常流水</p>
     </div>
     <div class="page-actions">
-        <?php if (!$edit): ?><button class="btn btn-dark btn-sm" data-dialog="debtDialog"><?= icon('plus', 15) ?> 新增</button><?php endif; ?>
+        <?php if (!$edit && $canManage): ?><button class="btn btn-dark btn-sm" data-dialog="debtDialog"><?= icon('plus', 15) ?> 新增</button><?php endif; ?>
     </div>
 </div>
 

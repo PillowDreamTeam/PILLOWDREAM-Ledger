@@ -120,28 +120,51 @@ if (!$installed && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             $uid = (int)$pdo->lastInsertId();
 
+            // 默认账本
+            $ledgerStmt = $pdo->prepare('INSERT INTO ledgers (name, owner_id, kind, currency, note, archived, created_at) VALUES (?,?,?,?,?,0,?)');
+            $ledgerStmt->execute(['我的账本', $uid, 'personal', 'CNY', '', date('Y-m-d H:i:s')]);
+            $lid = (int)$pdo->lastInsertId();
+            $pdo->prepare('INSERT INTO ledger_members (ledger_id, user_id, role, created_at) VALUES (?,?,?,?)')
+                ->execute([$lid, $uid, 'owner', date('Y-m-d H:i:s')]);
+
             // 默认账户
-            $acc = $pdo->prepare('INSERT INTO accounts (user_id, name, type, initial_balance, sort, created_at) VALUES (?,?,?,0,?,?)');
+            $acc = $pdo->prepare('INSERT INTO accounts (user_id, ledger_id, name, type, initial_balance, sort, created_at) VALUES (?,?,?,?,0,?,?)');
             foreach ([['现金', 'cash'], ['微信', 'wechat'], ['支付宝', 'alipay'], ['银行卡', 'bank']] as $i => $a) {
-                $acc->execute([$uid, $a[0], $a[1], ($i + 1) * 10, date('Y-m-d H:i:s')]);
+                $acc->execute([$uid, $lid, $a[0], $a[1], ($i + 1) * 10, date('Y-m-d H:i:s')]);
             }
             // 默认分类
-            $cat = $pdo->prepare('INSERT INTO categories (user_id, name, type, parent_id, sort) VALUES (?,?,?,NULL,?)');
-            $sub = $pdo->prepare('INSERT INTO categories (user_id, name, type, parent_id, sort) VALUES (?,?,?,?,?)');
+            $cat = $pdo->prepare('INSERT INTO categories (user_id, ledger_id, name, type, parent_id, sort) VALUES (?,?,?,?,NULL,?)');
+            $sub = $pdo->prepare('INSERT INTO categories (user_id, ledger_id, name, type, parent_id, sort) VALUES (?,?,?,?,?,?)');
             $tree = [
-                'expense' => ['餐饮' => ['早餐', '午餐', '晚餐', '外卖'], '交通' => ['公交地铁', '打车'], '购物' => ['日用', '数码'], '居住' => ['房租', '水电'], '娱乐' => [], '医疗' => [], '学习' => [], '人情' => []],
-                'income' => ['工资' => [], '奖金' => [], '兼职' => [], '理财' => [], '红包' => [], '其他收入' => []],
+                'expense' => [
+                    '餐饮' => ['早餐', '午餐', '晚餐', '外卖', '咖啡奶茶'],
+                    '交通' => ['公交地铁', '打车', '加油', '停车'],
+                    '购物' => ['日用百货', '服饰', '数码'],
+                    '居住' => ['房租', '水电燃气', '物业'],
+                    '娱乐' => ['电影', '游戏', '旅行'],
+                    '医疗' => ['药品', '门诊'],
+                    '学习' => ['书籍', '课程', '文具'],
+                    '人情' => ['红包', '礼物'],
+                ],
+                'income' => [
+                    '工资' => ['基本工资', '加班'],
+                    '奖金' => [],
+                    '兼职' => [],
+                    '理财' => ['利息', '基金'],
+                    '红包' => [],
+                    '其他收入' => [],
+                ],
             ];
             $sort = 0;
             foreach ($tree as $type => $groups) {
                 foreach ($groups as $parent => $children) {
                     $sort += 10;
-                    $cat->execute([$uid, $parent, $type, $sort]);
+                    $cat->execute([$uid, $lid, $parent, $type, $sort]);
                     $pid = (int)$pdo->lastInsertId();
                     $cs = 0;
                     foreach ($children as $child) {
                         $cs += 10;
-                        $sub->execute([$uid, $child, $type, $pid, $cs]);
+                        $sub->execute([$uid, $lid, $child, $type, $pid, $cs]);
                     }
                 }
             }
@@ -149,7 +172,7 @@ if (!$installed && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare('INSERT INTO settings (user_id, skey, svalue) VALUES (0, ?, ?)')
                 ->execute(['site_name', $in['site_name'] !== '' ? $in['site_name'] : '枕梦记账']);
             $pdo->prepare('INSERT INTO settings (user_id, skey, svalue) VALUES (0, ?, ?)')
-                ->execute(['schema_version', '2']);
+                ->execute(['schema_version', '3']);
             $pdo->prepare('INSERT INTO notifications (user_id, title, body, link, level, created_at) VALUES (?,?,?,?,?,?)')
                 ->execute([$uid, '欢迎使用枕梦记账', '安装完成，账户和分类已准备好，开始记第一笔吧。', 'index.php?r=dashboard', 'success', date('Y-m-d H:i:s')]);
 
@@ -173,7 +196,7 @@ if (!$installed && $_SERVER['REQUEST_METHOD'] === 'POST') {
             if (file_put_contents($configFile, $config) === false) {
                 throw new RuntimeException('配置文件写入失败，请检查 config 目录权限');
             }
-            foreach (['storage/backups', 'storage/reports', 'storage/logs', 'storage/uploads', 'storage/updates'] as $dir) {
+            foreach (['storage/backups', 'storage/reports', 'storage/logs', 'storage/uploads', 'storage/uploads/pending', 'storage/brand', 'storage/updates'] as $dir) {
                 if (!is_dir(__DIR__ . '/' . $dir)) {
                     @mkdir(__DIR__ . '/' . $dir, 0755, true);
                 }

@@ -7,7 +7,7 @@ declare(strict_types=1);
  */
 class Schema
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     public static function ensure(bool $force = false): void
     {
@@ -22,6 +22,30 @@ class Schema
         }
 
         $pdo = Database::pdo();
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `ledgers` (
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `name` VARCHAR(60) NOT NULL,
+            `owner_id` INT UNSIGNED NOT NULL,
+            `kind` VARCHAR(12) NOT NULL DEFAULT 'personal',
+            `currency` CHAR(3) NOT NULL DEFAULT 'CNY',
+            `note` VARCHAR(200) NOT NULL DEFAULT '',
+            `archived` TINYINT NOT NULL DEFAULT 0,
+            `created_at` DATETIME NOT NULL,
+            PRIMARY KEY (`id`),
+            KEY `idx_owner` (`owner_id`, `archived`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `ledger_members` (
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `ledger_id` INT UNSIGNED NOT NULL,
+            `user_id` INT UNSIGNED NOT NULL,
+            `role` VARCHAR(12) NOT NULL DEFAULT 'viewer',
+            `created_at` DATETIME NOT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uk_ledger_user` (`ledger_id`, `user_id`),
+            KEY `idx_user` (`user_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
         $pdo->exec("CREATE TABLE IF NOT EXISTS `attachments` (
             `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             `user_id` INT UNSIGNED NOT NULL,
@@ -36,7 +60,7 @@ class Schema
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
         $pdo->exec("CREATE TABLE IF NOT EXISTS `updates` (
-            `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
             `user_id` INT UNSIGNED NOT NULL,
             `from_version` VARCHAR(30) NOT NULL DEFAULT '',
             `to_version` VARCHAR(30) NOT NULL DEFAULT '',
@@ -48,8 +72,71 @@ class Schema
             KEY `idx_created` (`created_at`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+        foreach (['accounts', 'categories', 'transactions', 'recurring', 'budgets', 'debts'] as $table) {
+            self::addLedgerColumn($pdo, $table);
+        }
+
+        self::addIndex($pdo, 'accounts', 'idx_ledger', '(`ledger_id`, `archived`)');
+        self::addIndex($pdo, 'categories', 'idx_ledger_type', '(`ledger_id`, `type`, `parent_id`)');
+        self::addIndex($pdo, 'transactions', 'idx_ledger_date', '(`ledger_id`, `occurred_at`)');
+        self::addIndex($pdo, 'transactions', 'idx_ledger_account', '(`ledger_id`, `account_id`)');
+        self::addIndex($pdo, 'transactions', 'idx_ledger_category', '(`ledger_id`, `category_id`)');
+        self::addIndex($pdo, 'transactions', 'idx_ledger_tx', '(`ledger_id`, `to_account_id`)');
+        self::addIndex($pdo, 'recurring', 'idx_ledger', '(`ledger_id`, `active`, `next_run`)');
+        self::addIndex($pdo, 'budgets', 'idx_ledger_year', '(`ledger_id`, `year`)');
+        self::addIndex($pdo, 'debts', 'idx_ledger', '(`ledger_id`, `status`)');
+        self::addIndex($pdo, 'attachments', 'idx_tx', '(`transaction_id`)');
+
+        // 1.0.x 升级：每个老用户的数据归入其默认账本
+        $users = $pdo->query('SELECT id, username FROM users ORDER BY id')->fetchAll();
+        foreach ($users as $u) {
+            $uid = (int)$u['id'];
+            $st = $pdo->prepare('SELECT id FROM ledgers WHERE owner_id = ? ORDER BY id ASC LIMIT 1');
+            $st->execute([$uid]);
+            $lid = (int)($st->fetchColumn() ?: 0);
+            if ($lid <= 0) {
+                $ins = $pdo->prepare('INSERT INTO ledgers (name, owner_id, kind, currency, note, archived, created_at) VALUES (?,?,?,?,?,0,?)');
+                $ins->execute(['我的账本', $uid, 'personal', 'CNY', '', date('Y-m-d H:i:s')]);
+                $lid = (int)$pdo->lastInsertId();
+            }
+            $mem = $pdo->prepare('INSERT INTO ledger_members (ledger_id, user_id, role, created_at) VALUES (?,?,?,?)
+                                  ON DUPLICATE KEY UPDATE role = VALUES(role)');
+            $mem->execute([$lid, $uid, 'owner', date('Y-m-d H:i:s')]);
+            foreach (['accounts', 'categories', 'transactions', 'recurring', 'budgets', 'debts'] as $table) {
+                $up = $pdo->prepare("UPDATE `$table` SET ledger_id = ? WHERE user_id = ? AND ledger_id = 0");
+                $up->execute([$lid, $uid]);
+            }
+        }
+
         set_setting('schema_version', self::VERSION, 0);
         self::runPendingMigrations();
+    }
+
+    private static function addLedgerColumn(PDO $pdo, string $table): void
+    {
+        self::addColumn($pdo, $table, 'ledger_id', 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER `user_id`');
+    }
+
+    private static function addColumn(PDO $pdo, string $table, string $column, string $definition): void
+    {
+        $st = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS
+                             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+        $st->execute([$table, $column]);
+        if ((int)$st->fetchColumn() > 0) {
+            return;
+        }
+        $pdo->exec("ALTER TABLE `$table` ADD COLUMN `$column` $definition");
+    }
+
+    private static function addIndex(PDO $pdo, string $table, string $name, string $columns): void
+    {
+        $st = $pdo->prepare('SELECT COUNT(*) FROM information_schema.STATISTICS
+                             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?');
+        $st->execute([$table, $name]);
+        if ((int)$st->fetchColumn() > 0) {
+            return;
+        }
+        $pdo->exec("ALTER TABLE `$table` ADD KEY `$name` $columns");
     }
 
     /** 执行 sql/migrations 下尚未执行过的增量脚本 */

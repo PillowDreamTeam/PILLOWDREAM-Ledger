@@ -13,6 +13,9 @@ $routes = [
     'transactions' => ['transactions.php', 'tx.view'],
     'receipt'      => ['receipt.php', 'tx.view'],
     'attachment'   => ['attachment.php', 'tx.view'],
+    'attachment_upload' => ['attachment_upload.php', 'tx.edit'],
+    'ledgers'      => ['ledgers.php', 'tx.view'],
+    'ledger_switch'=> ['ledger_switch.php', 'tx.view'],
     'accounts'     => ['accounts.php', 'tx.view'],
     'categories'   => ['categories.php', 'tx.view'],
     'recurring'    => ['recurring.php', 'tx.view'],
@@ -22,6 +25,7 @@ $routes = [
     'ai'           => ['ai.php', 'ai.use'],
     'notifications' => ['notifications.php', 'tx.view'],
     'profile'      => ['profile.php', 'tx.view'],
+    'messages'     => ['messages.php', 'message.send'],
     'settings'     => ['settings.php', 'settings.manage'],
     'users'        => ['users.php', 'user.manage'],
     'export'       => ['export.php', 'tx.view'],
@@ -31,6 +35,11 @@ $routes = [
 if ($route === 'logout') {
     Auth::logout();
     redirect(url('login'));
+}
+
+if ($route === 'brand') {
+    include APP_ROOT . '/app/pages/brand.php';
+    exit;
 }
 
 if ($route === 'login') {

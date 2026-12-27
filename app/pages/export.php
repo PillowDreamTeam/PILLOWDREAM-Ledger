@@ -31,13 +31,21 @@ if ($what === 'backup' || $what === 'data') {
         exit;
     }
 
-    $tables = ['users', 'accounts', 'categories', 'transactions', 'recurring', 'budgets', 'debts', 'notifications', 'settings'];
+    $tables = ['users', 'ledgers', 'ledger_members', 'accounts', 'categories', 'transactions', 'recurring', 'budgets', 'debts', 'notifications', 'settings'];
     $payload = ['exported_at' => now(), 'app' => 'PILLOWDREAM Ledger', 'version' => APP_VERSION, 'data' => []];
+    $ledgerIds = array_map(static fn($l) => (int)$l['id'], Ledger::forUser($uid));
+    $ledgerIn = $ledgerIds ? implode(',', array_fill(0, count($ledgerIds), '?')) : '0';
     foreach ($tables as $t) {
         if ($t === 'settings') {
             $payload['data'][$t] = all('SELECT * FROM settings WHERE user_id = ?', [$uid]);
         } elseif ($t === 'users') {
             $payload['data'][$t] = all('SELECT id, username, display_name, email, role_id, created_at FROM users WHERE id = ?', [$uid]);
+        } elseif ($t === 'ledgers') {
+            $payload['data'][$t] = $ledgerIds ? all("SELECT * FROM ledgers WHERE id IN ($ledgerIn)", $ledgerIds) : [];
+        } elseif ($t === 'ledger_members') {
+            $payload['data'][$t] = $ledgerIds ? all("SELECT * FROM ledger_members WHERE ledger_id IN ($ledgerIn) ORDER BY ledger_id, id", $ledgerIds) : [];
+        } elseif (in_array($t, ['accounts', 'categories', 'transactions', 'recurring', 'budgets', 'debts'], true)) {
+            $payload['data'][$t] = $ledgerIds ? all("SELECT * FROM `$t` WHERE ledger_id IN ($ledgerIn)", $ledgerIds) : [];
         } else {
             $payload['data'][$t] = all("SELECT * FROM `$t` WHERE user_id = ?", [$uid]);
         }
@@ -64,9 +72,9 @@ if ($what === 'transactions') {
         'min' => $filters['min'], 'max' => $filters['max'],
     ]);
 
-    $x = new XlsxWriter('流水明细');
+    $x = new XlsxWriter(mb_substr(ledger_name(), 0, 24) ?: '流水明细');
     $x->setWidths([14, 16, 22, 16, 16, 14, 12, 30]);
-    $x->addRow(['枕梦记账 · 流水明细'], 'title', 24);
+    $x->addRow(['枕梦记账 · 流水明细　·　' . ledger_name()], 'title', 24);
     $x->addRow(['时间范围：' . substr($filters['start'], 0, 10) . ' 至 ' . substr($filters['end'], 0, 10)
         . '　导出时间：' . now()], 'note');
     $x->addBlank();
@@ -123,16 +131,16 @@ $accountRows = all("SELECT a.name,
         COALESCE(SUM(CASE WHEN t.type='transfer' AND t.account_id=a.id THEN t.amount + t.fee
                           WHEN t.type='transfer' AND t.to_account_id=a.id THEN -t.amount END),0) AS tr
     FROM accounts a
-    LEFT JOIN transactions t ON t.user_id = a.user_id
+    LEFT JOIN transactions t ON t.ledger_id = a.ledger_id
         AND (t.account_id = a.id OR t.to_account_id = a.id)
         AND t.occurred_at BETWEEN ? AND ?
-    WHERE a.user_id = ? AND a.archived = 0
-    GROUP BY a.id, a.name ORDER BY a.sort", [$start, $end, $uid]);
+    WHERE a.ledger_id = ? AND a.archived = 0
+    GROUP BY a.id, a.name ORDER BY a.sort", [$start, $end, ledger_id($uid)]);
 $detail = fetch_transactions($uid, array_merge(parse_tx_filters(['period' => 'custom', 'from' => substr($start, 0, 10), 'to' => substr($end, 0, 10), 'account_id' => $accountId, 'category_id' => $categoryId])), 100000, 0);
 
 $x = new XlsxWriter('月度账单');
 $x->setWidths([22, 18, 14, 12, 14, 28]);
-$x->addRow(['枕梦记账 · ' . ($mode === 'month' ? '月度账单' : '区间报表')], 'title', 24);
+$x->addRow(['枕梦记账 · ' . ($mode === 'month' ? '月度账单' : '区间报表') . '　·　' . ledger_name()], 'title', 24);
 $x->addRow([$label . '　生成时间：' . now()], 'note');
 $x->addBlank();
 

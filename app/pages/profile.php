@@ -38,8 +38,8 @@ if (is_post()) {
     redirect(url('profile'));
 }
 
-$accountCount = (int)scalar('SELECT COUNT(*) FROM accounts WHERE user_id = ? AND archived = 0', [$uid], 0);
-$txCount = (int)scalar('SELECT COUNT(*) FROM transactions WHERE user_id = ?', [$uid], 0);
+$accountCount = (int)scalar('SELECT COUNT(*) FROM accounts WHERE ledger_id = ? AND archived = 0', [ledger_id($uid)], 0);
+$txCount = (int)scalar('SELECT COUNT(*) FROM transactions WHERE ledger_id = ?', [ledger_id($uid)], 0);
 $days = max(1, (int)floor((time() - strtotime($me['created_at'])) / 86400) + 1);
 $sym = setting('currency_symbol', '¥', 0);
 $assets = total_assets($uid);

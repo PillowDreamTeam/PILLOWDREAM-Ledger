@@ -31,9 +31,34 @@ CREATE TABLE IF NOT EXISTS `roles` (
   UNIQUE KEY `uk_slug` (`slug`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `ledgers` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name` VARCHAR(60) NOT NULL,
+  `owner_id` INT UNSIGNED NOT NULL,
+  `kind` VARCHAR(12) NOT NULL DEFAULT 'personal',
+  `currency` CHAR(3) NOT NULL DEFAULT 'CNY',
+  `note` VARCHAR(200) NOT NULL DEFAULT '',
+  `archived` TINYINT NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_owner` (`owner_id`, `archived`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ledger_members` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `ledger_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  `role` VARCHAR(12) NOT NULL DEFAULT 'viewer',
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ledger_user` (`ledger_id`, `user_id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `accounts` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
+  `ledger_id` INT UNSIGNED NOT NULL DEFAULT 0,
   `name` VARCHAR(60) NOT NULL,
   `type` VARCHAR(20) NOT NULL DEFAULT 'cash',
   `initial_balance` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
@@ -43,12 +68,14 @@ CREATE TABLE IF NOT EXISTS `accounts` (
   `archived` TINYINT NOT NULL DEFAULT 0,
   `created_at` DATETIME NOT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_user` (`user_id`, `archived`)
+  KEY `idx_user` (`user_id`, `archived`),
+  KEY `idx_ledger` (`ledger_id`, `archived`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `categories` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
+  `ledger_id` INT UNSIGNED NOT NULL DEFAULT 0,
   `name` VARCHAR(60) NOT NULL,
   `type` VARCHAR(10) NOT NULL DEFAULT 'expense',
   `parent_id` INT UNSIGNED NULL,
@@ -56,12 +83,14 @@ CREATE TABLE IF NOT EXISTS `categories` (
   `sort` INT NOT NULL DEFAULT 0,
   `archived` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  KEY `idx_user` (`user_id`, `type`, `parent_id`)
+  KEY `idx_user` (`user_id`, `type`, `parent_id`),
+  KEY `idx_ledger_type` (`ledger_id`, `type`, `parent_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `transactions` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
+  `ledger_id` INT UNSIGNED NOT NULL DEFAULT 0,
   `type` VARCHAR(10) NOT NULL,
   `account_id` INT UNSIGNED NULL,
   `to_account_id` INT UNSIGNED NULL,
@@ -75,12 +104,17 @@ CREATE TABLE IF NOT EXISTS `transactions` (
   PRIMARY KEY (`id`),
   KEY `idx_user_date` (`user_id`, `occurred_at`),
   KEY `idx_account` (`user_id`, `account_id`),
-  KEY `idx_category` (`user_id`, `category_id`)
+  KEY `idx_category` (`user_id`, `category_id`),
+  KEY `idx_ledger_date` (`ledger_id`, `occurred_at`),
+  KEY `idx_ledger_account` (`ledger_id`, `account_id`),
+  KEY `idx_ledger_category` (`ledger_id`, `category_id`),
+  KEY `idx_ledger_tx` (`ledger_id`, `to_account_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `recurring` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
+  `ledger_id` INT UNSIGNED NOT NULL DEFAULT 0,
   `name` VARCHAR(80) NOT NULL,
   `type` VARCHAR(10) NOT NULL DEFAULT 'expense',
   `account_id` INT UNSIGNED NULL,
@@ -95,24 +129,28 @@ CREATE TABLE IF NOT EXISTS `recurring` (
   `last_run` DATE NULL,
   `created_at` DATETIME NOT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_user` (`user_id`, `active`, `next_run`)
+  KEY `idx_user` (`user_id`, `active`, `next_run`),
+  KEY `idx_ledger` (`ledger_id`, `active`, `next_run`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `budgets` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
+  `ledger_id` INT UNSIGNED NOT NULL DEFAULT 0,
   `year` SMALLINT NOT NULL,
   `type` VARCHAR(10) NOT NULL DEFAULT 'expense',
   `category_id` INT UNSIGNED NULL,
   `amount` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
   `note` VARCHAR(200) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
-  KEY `idx_user_year` (`user_id`, `year`)
+  KEY `idx_user_year` (`user_id`, `year`),
+  KEY `idx_ledger_year` (`ledger_id`, `year`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `debts` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
+  `ledger_id` INT UNSIGNED NOT NULL DEFAULT 0,
   `direction` VARCHAR(5) NOT NULL DEFAULT 'in',
   `counterparty` VARCHAR(80) NOT NULL DEFAULT '',
   `amount` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
@@ -122,7 +160,8 @@ CREATE TABLE IF NOT EXISTS `debts` (
   `created_at` DATETIME NOT NULL,
   `done_at` DATETIME NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_user` (`user_id`, `status`)
+  KEY `idx_user` (`user_id`, `status`),
+  KEY `idx_ledger` (`ledger_id`, `status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `notifications` (
@@ -186,7 +225,8 @@ CREATE TABLE IF NOT EXISTS `attachments` (
   `size` INT UNSIGNED NOT NULL DEFAULT 0,
   `created_at` DATETIME NOT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_user_tx` (`user_id`, `transaction_id`)
+  KEY `idx_user_tx` (`user_id`, `transaction_id`),
+  KEY `idx_tx` (`transaction_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `updates` (

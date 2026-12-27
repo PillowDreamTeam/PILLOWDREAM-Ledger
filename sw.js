@@ -1,5 +1,5 @@
 /* 枕梦记账 PWA Service Worker：只缓存静态资源，账目页面始终走网络，避免隐私数据残留 */
-const CACHE = 'pillowdream-static-v2';
+const CACHE = 'pillowdream-static-v3';
 const ASSETS = [
   './assets/css/app.css',
   './assets/js/app.js',

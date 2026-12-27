@@ -59,6 +59,7 @@ require_once APP_ROOT . '/app/functions.php';
 require_once APP_ROOT . '/app/views/icons.php';
 require_once APP_ROOT . '/app/Permissions.php';
 require_once APP_ROOT . '/app/Auth.php';
+require_once APP_ROOT . '/app/Ledger.php';
 
 spl_autoload_register(function (string $class): void {
     $map = [
@@ -68,6 +69,7 @@ spl_autoload_register(function (string $class): void {
         'Ai'         => '/app/Ai.php',
         'AiTools'    => '/app/AiTools.php',
         'Attachments'=> '/app/Attachments.php',
+        'Branding'   => '/app/Branding.php',
         'Schema'     => '/app/Schema.php',
         'Updater'    => '/app/Updater.php',
     ];
@@ -81,4 +83,13 @@ try {
     Schema::ensure();
 } catch (Throwable $ex) {
     error_log('schema ensure failed: ' . $ex->getMessage());
+}
+
+// 登录后确定当前账本，并校验会话中的账本是否仍可访问
+if (PHP_SAPI !== 'cli' && Auth::check()) {
+    try {
+        Ledger::activeId((int)Auth::id());
+    } catch (Throwable $ex) {
+        error_log('ledger init failed: ' . $ex->getMessage());
+    }
 }

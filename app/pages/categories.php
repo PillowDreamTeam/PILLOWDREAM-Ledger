@@ -1,7 +1,7 @@
 <?php
 /** 分类管理（多级树） */
 $uid = (int)Auth::id();
-$canManage = Auth::can('category.manage');
+$canManage = can_ledger('category.manage');
 $action = (string)input('action');
 if ($action === 'edit' && !$canManage) {
     flash('没有权限修改分类', 'err');
@@ -24,7 +24,7 @@ if (is_post()) {
             $type = input('type') === 'income' ? 'income' : 'expense';
             $parentId = (int)input('parent_id', 0);
             if ($parentId > 0) {
-                $parent = one('SELECT * FROM categories WHERE id = ? AND user_id = ?', [$parentId, $uid]);
+                $parent = one('SELECT * FROM categories WHERE id = ? AND ledger_id = ?', [$parentId, ledger_id($uid)]);
                 if (!$parent) {
                     throw new InvalidArgumentException('上级分类不存在');
                 }
@@ -38,20 +38,21 @@ if (is_post()) {
                 if (in_array($parentId, $desc, true)) {
                     throw new InvalidArgumentException('不能把分类移动到自己的子级下');
                 }
-                q('UPDATE categories SET name=?, type=?, parent_id=?, sort=? WHERE id=? AND user_id=?',
-                    [$name, $type, $parentId ?: null, (int)input('sort', 0), $id, $uid]);
+                q('UPDATE categories SET name=?, type=?, parent_id=?, sort=? WHERE id=? AND ledger_id=?',
+                    [$name, $type, $parentId ?: null, (int)input('sort', 0), $id, ledger_id($uid)]);
                 flash('分类已更新');
             } else {
-                q('INSERT INTO categories (user_id, name, type, parent_id, sort) VALUES (?,?,?,?,?)',
-                    [$uid, $name, $type, $parentId ?: null, (int)input('sort', 0)]);
+                q('INSERT INTO categories (user_id, ledger_id, name, type, parent_id, sort) VALUES (?,?,?,?,?,?)',
+                    [$uid, ledger_id($uid), $name, $type, $parentId ?: null, (int)input('sort', 0)]);
                 flash('分类已创建');
             }
             redirect(url('categories'));
         }
         if ($action === 'delete' && $id > 0) {
-            $children = (int)scalar('SELECT COUNT(*) FROM categories WHERE parent_id = ? AND user_id = ?', [$id, $uid], 0);
-            $used = (int)scalar('SELECT COUNT(*) FROM transactions WHERE category_id = ? AND user_id = ?', [$id, $uid], 0);
-            $refs = (int)scalar('SELECT (SELECT COUNT(*) FROM recurring WHERE category_id = ? AND user_id = ?) + (SELECT COUNT(*) FROM budgets WHERE category_id = ? AND user_id = ?)', [$id, $uid, $id, $uid], 0);
+            $lid = ledger_id($uid);
+            $children = (int)scalar('SELECT COUNT(*) FROM categories WHERE parent_id = ? AND ledger_id = ?', [$id, $lid], 0);
+            $used = (int)scalar('SELECT COUNT(*) FROM transactions WHERE category_id = ? AND ledger_id = ?', [$id, $lid], 0);
+            $refs = (int)scalar('SELECT (SELECT COUNT(*) FROM recurring WHERE category_id = ? AND ledger_id = ?) + (SELECT COUNT(*) FROM budgets WHERE category_id = ? AND ledger_id = ?)', [$id, $lid, $id, $lid], 0);
             if ($children > 0) {
                 flash('该分类下还有子分类，请先处理子分类。', 'err');
             } elseif ($used > 0) {
@@ -59,7 +60,7 @@ if (is_post()) {
             } elseif ($refs > 0) {
                 flash('该分类已被定时记账或年度计划引用，请先修改相关规则。', 'err');
             } else {
-                q('DELETE FROM categories WHERE id = ? AND user_id = ?', [$id, $uid]);
+                q('DELETE FROM categories WHERE id = ? AND ledger_id = ?', [$id, $lid]);
                 flash('分类已删除');
             }
             redirect(url('categories'));
@@ -72,7 +73,7 @@ if (is_post()) {
 
 $edit = null;
 if ($action === 'edit' && $id > 0) {
-    $edit = one('SELECT * FROM categories WHERE id = ? AND user_id = ?', [$id, $uid]);
+    $edit = one('SELECT * FROM categories WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
     if (!$edit) {
         flash('分类不存在', 'err');
         redirect(url('categories'));
@@ -83,7 +84,7 @@ $expenseTree = category_tree($uid, 'expense');
 $incomeTree = category_tree($uid, 'income');
 
 $usage = [];
-foreach (all('SELECT category_id, COUNT(*) c FROM transactions WHERE user_id = ? AND category_id IS NOT NULL GROUP BY category_id', [$uid]) as $r) {
+foreach (all('SELECT category_id, COUNT(*) c FROM transactions WHERE ledger_id = ? AND category_id IS NOT NULL GROUP BY category_id', [ledger_id($uid)]) as $r) {
     $usage[(int)$r['category_id']] = (int)$r['c'];
 }
 ?>

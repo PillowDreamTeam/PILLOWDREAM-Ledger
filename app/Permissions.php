@@ -17,6 +17,7 @@ class Permissions
         'report.view'      => '查看报表',
         'report.export'    => '导出 Excel',
         'ai.use'           => '使用 AI 财务助手',
+        'message.send'     => '向成员发送站内 / 邮件消息',
         'settings.manage'  => '系统设置、备份、邮件',
         'user.manage'      => '用户与权限管理',
     ];

@@ -3,13 +3,22 @@
 $uid = (int)Auth::id();
 $action = (string)input('action');
 $id = (int)input('id');
+$canManage = can_ledger('budget.manage');
 $year = (int)input('year', (int)date('Y'));
 if ($year < 2000 || $year > 2100) {
     $year = (int)date('Y');
 }
 
+if ($action === 'edit' && !$canManage) {
+    flash('当前账本没有年度计划权限', 'err');
+    redirect(url('budgets', ['year' => $year]));
+}
 if (is_post()) {
     verify_csrf();
+    if (!$canManage) {
+        http_response_code(403);
+        exit('当前账本没有年度计划权限');
+    }
     try {
         if ($action === 'create' || $action === 'update') {
             $amount = round((float)input('amount', 0), 2);
@@ -20,18 +29,18 @@ if (is_post()) {
             $cat = (int)input('category_id', 0);
             $note = mb_substr(trim((string)input('note')), 0, 200);
             if ($action === 'create') {
-                q('INSERT INTO budgets (user_id, year, type, category_id, amount, note) VALUES (?,?,?,?,?,?)',
-                    [$uid, $year, $type, $cat ?: null, $amount, $note]);
+                q('INSERT INTO budgets (user_id, ledger_id, year, type, category_id, amount, note) VALUES (?,?,?,?,?,?,?)',
+                    [$uid, ledger_id($uid), $year, $type, $cat ?: null, $amount, $note]);
                 flash('计划已添加');
             } else {
-                q('UPDATE budgets SET year=?, type=?, category_id=?, amount=?, note=? WHERE id=? AND user_id=?',
-                    [$year, $type, $cat ?: null, $amount, $note, $id, $uid]);
+                q('UPDATE budgets SET year=?, type=?, category_id=?, amount=?, note=? WHERE id=? AND ledger_id=?',
+                    [$year, $type, $cat ?: null, $amount, $note, $id, ledger_id($uid)]);
                 flash('计划已更新');
             }
             redirect(url('budgets', ['year' => $year]));
         }
         if ($action === 'delete' && $id > 0) {
-            q('DELETE FROM budgets WHERE id = ? AND user_id = ?', [$id, $uid]);
+            q('DELETE FROM budgets WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
             flash('计划已删除');
             redirect(url('budgets', ['year' => $year]));
         }
@@ -43,7 +52,7 @@ if (is_post()) {
 
 $edit = null;
 if ($action === 'edit' && $id > 0) {
-    $edit = one('SELECT * FROM budgets WHERE id = ? AND user_id = ?', [$id, $uid]);
+    $edit = one('SELECT * FROM budgets WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
     if (!$edit) {
         flash('计划不存在', 'err');
         redirect(url('budgets', ['year' => $year]));
@@ -52,7 +61,7 @@ if ($action === 'edit' && $id > 0) {
 }
 
 $items = all('SELECT b.*, c.name AS category_name FROM budgets b LEFT JOIN categories c ON c.id = b.category_id
-              WHERE b.user_id = ? AND b.year = ? ORDER BY b.type, b.id', [$uid, $year]);
+              WHERE b.ledger_id = ? AND b.year = ? ORDER BY b.type, b.id', [ledger_id($uid), $year]);
 $plan = budget_progress($uid, $year);
 $accounts = account_balances($uid);
 $sym = setting('currency_symbol', '¥', 0);
@@ -81,7 +90,7 @@ foreach ($items as $it) {
     <div class="page-actions">
         <a class="btn btn-ghost btn-sm" href="<?= e(url('budgets', ['year' => $year - 1])) ?>">← <?= $year - 1 ?></a>
         <a class="btn btn-ghost btn-sm" href="<?= e(url('budgets', ['year' => $year + 1])) ?>"><?= $year + 1 ?> →</a>
-        <?php if (!$edit): ?><button class="btn btn-dark btn-sm" data-dialog="planDialog"><?= icon('plus', 15) ?> 添加计划</button><?php endif; ?>
+        <?php if (!$edit && $canManage): ?><button class="btn btn-dark btn-sm" data-dialog="planDialog"><?= icon('plus', 15) ?> 添加计划</button><?php endif; ?>
     </div>
 </div>
 
@@ -141,10 +150,12 @@ foreach ($items as $it) {
                                 <div class="plan-top" style="margin-top:6px">
                                     <small class="muted"><?= e($it['percent']) ?>%</small>
                                     <div class="flex gap-6">
+                                        <?php if ($canManage): ?>
                                         <a class="small muted" href="<?= e(url('budgets', ['action' => 'edit', 'id' => $it['id'], 'year' => $year])) ?>">编辑</a>
                                         <form method="post" action="<?= e(url('budgets', ['action' => 'delete', 'id' => $it['id'], 'year' => $year])) ?>" data-confirm="确定删除这条计划吗？" style="display:inline">
                                             <?= csrf_field() ?><button class="btn-quiet small" type="submit" style="border:0;background:none;color:var(--ink-3);cursor:pointer">删除</button>
                                         </form>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             <?php endif; ?>

@@ -1,7 +1,7 @@
 <?php
 /** 定时记账 */
 $uid = (int)Auth::id();
-$canManage = Auth::can('recurring.manage');
+$canManage = can_ledger('recurring.manage');
 $action = (string)input('action');
 $id = (int)input('id');
 
@@ -24,19 +24,22 @@ if (is_post() && $canManage) {
                 throw new InvalidArgumentException('金额必须大于 0');
             }
             $accountId = (int)input('account_id', 0);
-            if (!one('SELECT id FROM accounts WHERE id = ? AND user_id = ?', [$accountId, $uid])) {
+            if (!one('SELECT id FROM accounts WHERE id = ? AND ledger_id = ?', [$accountId, ledger_id($uid)])) {
                 throw new InvalidArgumentException('请选择账户');
             }
             $toAccountId = null;
             $categoryId = null;
             if ($type === 'transfer') {
                 $toAccountId = (int)input('to_account_id', 0);
-                if ($toAccountId <= 0 || $toAccountId === $accountId) {
+                if ($toAccountId <= 0 || $toAccountId === $accountId || !one('SELECT id FROM accounts WHERE id = ? AND ledger_id = ?', [$toAccountId, ledger_id($uid)])) {
                     throw new InvalidArgumentException('请选择不同的转入账户');
                 }
             } else {
                 $cat = (int)input('category_id', 0);
                 if ($cat > 0) {
+                    if (!one('SELECT id FROM categories WHERE id = ? AND ledger_id = ?', [$cat, ledger_id($uid)])) {
+                        throw new InvalidArgumentException('分类不存在');
+                    }
                     $categoryId = $cat;
                 }
             }
@@ -48,29 +51,29 @@ if (is_post() && $canManage) {
             $note = mb_substr(trim((string)input('note')), 0, 255);
 
             if ($action === 'create') {
-                q('INSERT INTO recurring (user_id, name, type, account_id, to_account_id, category_id, amount, note, freq, interval_num, next_run, active, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                    [$uid, $name, $type, $accountId, $toAccountId, $categoryId, $amount, $note, $freq, $interval, $nextRun, $active, now()]);
+                q('INSERT INTO recurring (user_id, ledger_id, name, type, account_id, to_account_id, category_id, amount, note, freq, interval_num, next_run, active, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    [$uid, ledger_id($uid), $name, $type, $accountId, $toAccountId, $categoryId, $amount, $note, $freq, $interval, $nextRun, $active, now()]);
                 flash('定时规则已创建');
             } else {
                 q('UPDATE recurring SET name=?, type=?, account_id=?, to_account_id=?, category_id=?, amount=?, note=?, freq=?, interval_num=?, next_run=?, active=?
-                   WHERE id=? AND user_id=?',
-                    [$name, $type, $accountId, $toAccountId, $categoryId, $amount, $note, $freq, $interval, $nextRun, $active, $id, $uid]);
+                   WHERE id=? AND ledger_id=?',
+                    [$name, $type, $accountId, $toAccountId, $categoryId, $amount, $note, $freq, $interval, $nextRun, $active, $id, ledger_id($uid)]);
                 flash('规则已更新');
             }
             redirect(url('recurring'));
         }
         if ($action === 'toggle' && $id > 0) {
-            q('UPDATE recurring SET active = 1 - active WHERE id = ? AND user_id = ?', [$id, $uid]);
+            q('UPDATE recurring SET active = 1 - active WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
             redirect(url('recurring'));
         }
         if ($action === 'delete' && $id > 0) {
-            q('DELETE FROM recurring WHERE id = ? AND user_id = ?', [$id, $uid]);
+            q('DELETE FROM recurring WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
             flash('规则已删除');
             redirect(url('recurring'));
         }
         if ($action === 'run' && $id > 0) {
-            $rule = one('SELECT * FROM recurring WHERE id = ? AND user_id = ?', [$id, $uid]);
+            $rule = one('SELECT * FROM recurring WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
             if ($rule) {
                 run_recurring_rule($rule);
                 flash('已生成一笔记录，下次执行顺延');
@@ -85,7 +88,7 @@ if (is_post() && $canManage) {
 
 $edit = null;
 if ($action === 'edit' && $id > 0) {
-    $edit = one('SELECT * FROM recurring WHERE id = ? AND user_id = ?', [$id, $uid]);
+    $edit = one('SELECT * FROM recurring WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
     if (!$edit) {
         flash('规则不存在', 'err');
         redirect(url('recurring'));
@@ -97,8 +100,8 @@ $rules = all('SELECT r.*, a.name AS account_name, ta.name AS to_account_name, c.
               LEFT JOIN accounts a ON a.id = r.account_id
               LEFT JOIN accounts ta ON ta.id = r.to_account_id
               LEFT JOIN categories c ON c.id = r.category_id
-              WHERE r.user_id = ?
-              ORDER BY r.active DESC, r.next_run ASC', [$uid]);
+              WHERE r.ledger_id = ?
+              ORDER BY r.active DESC, r.next_run ASC', [ledger_id($uid)]);
 $accounts = account_balances($uid);
 $freqLabels = ['daily' => '每天', 'weekly' => '每周', 'monthly' => '每月', 'yearly' => '每年'];
 $a = $edit ?: ['name' => '', 'type' => 'expense', 'account_id' => $accounts[0]['id'] ?? 0, 'to_account_id' => '', 'category_id' => '', 'amount' => '', 'note' => '', 'freq' => 'monthly', 'interval_num' => 1, 'next_run' => today(), 'active' => 1];

@@ -123,6 +123,19 @@ class Updater
                 }
             }
 
+            // 清掉 stat 与 opcache，确保下一次请求加载新代码（否则旧自动加载表会短暂缺类）
+            clearstatcache(true);
+            foreach ($files as $rel) {
+                if (function_exists('opcache_invalidate')) {
+                    @opcache_invalidate(APP_ROOT . '/' . $rel, true);
+                }
+            }
+            if (function_exists('opcache_reset')) {
+                @opcache_reset();
+            }
+            // 兼容 opcache.revalidate_freq=2 的部署：留出重新校验时间，避免刷新后仍读到旧文件
+            usleep(2500000);
+
             // 3) 写入版本号并执行结构迁移
             if (@file_put_contents(APP_ROOT . '/VERSION', $version . "\n") === false) {
                 throw new RuntimeException('无法写入 VERSION 文件');

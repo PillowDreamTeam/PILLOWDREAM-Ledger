@@ -1,7 +1,7 @@
 <?php
 /** 流水 · 列表 / 筛选 / 增删改 */
 $uid = (int)Auth::id();
-$canEdit = Auth::can('tx.edit');
+$canEdit = can_ledger('tx.edit');
 $action = (string)input('action');
 
 function safe_return(string $fallback): string
@@ -18,18 +18,33 @@ if (is_post() && $canEdit) {
     $id = (int)input('id');
     try {
         if ($action === 'create') {
-            $files = Attachments::fromRequest();
-            Attachments::validate($files);
-            $newId = tx_create($uid, $_POST);
-            $saved = Attachments::store($uid, $newId, $files);
+            $staged = (string)input('upload_token');
+            $files = $staged === '' ? Attachments::fromRequest() : [];
+            if ($staged === '') {
+                Attachments::validate($files);
+            }
+            $newId = 0;
+            try {
+                $newId = tx_create($uid, $_POST);
+                $saved = $staged !== '' ? Attachments::attachStaged($uid, $newId, $staged) : Attachments::store($uid, $newId, $files);
+            } catch (Throwable $ex) {
+                // 凭据绑定失败时回滚刚写入的流水，避免用户重试后出现重复账目
+                if ($newId > 0) {
+                    try { tx_delete($uid, $newId); } catch (Throwable $ignored) {}
+                }
+                throw $ex;
+            }
             flash('已记录 #' . $newId . ($saved > 0 ? ' · 凭据 ' . $saved . ' 份' : ''));
             redirect(safe_return(url('transactions')));
         }
         if ($action === 'update' && $id > 0) {
-            $files = Attachments::fromRequest();
-            Attachments::validate($files);
+            $staged = (string)input('upload_token');
+            $files = $staged === '' ? Attachments::fromRequest() : [];
+            if ($staged === '') {
+                Attachments::validate($files);
+            }
             tx_update($uid, $id, $_POST);
-            $saved = Attachments::store($uid, $id, $files);
+            $saved = $staged !== '' ? Attachments::attachStaged($uid, $id, $staged) : Attachments::store($uid, $id, $files);
             flash('已更新' . ($saved > 0 ? ' · 新增凭据 ' . $saved . ' 份' : ''));
             redirect(safe_return(url('transactions', ['action' => 'edit', 'id' => $id])));
         }
@@ -57,7 +72,7 @@ if (is_post() && $canEdit) {
 /* ---------- 编辑页 ---------- */
 if ($action === 'edit' && $canEdit) {
     $id = (int)input('id');
-    $tx = one('SELECT * FROM transactions WHERE id = ? AND user_id = ?', [$id, $uid]);
+    $tx = one('SELECT * FROM transactions WHERE id = ? AND ledger_id = ?', [$id, ledger_id($uid)]);
     if (!$tx) {
         flash('记录不存在', 'err');
         redirect(url('transactions'));
@@ -78,9 +93,10 @@ if ($action === 'edit' && $canEdit) {
     </div>
 
     <div class="card" style="max-width:640px">
-        <form method="post" action="<?= e(url('transactions', ['action' => 'update', 'id' => $id])) ?>" class="sheet-form" style="padding:0" enctype="multipart/form-data" data-once>
+        <form method="post" action="<?= e(url('transactions', ['action' => 'update', 'id' => $id])) ?>" class="sheet-form" style="padding:0" enctype="multipart/form-data" data-once data-tx-form>
             <?= csrf_field() ?>
             <input type="hidden" name="_return" value="<?= e($return) ?>">
+            <input type="hidden" name="transaction_id" value="<?= $id ?>">
             <div class="segment">
                 <label><input type="radio" name="type" value="expense" <?= $tx['type'] === 'expense' ? 'checked' : '' ?>><span>支出</span></label>
                 <label><input type="radio" name="type" value="income" <?= $tx['type'] === 'income' ? 'checked' : '' ?>><span>收入</span></label>
@@ -145,13 +161,21 @@ if ($action === 'edit' && $canEdit) {
                     <?php foreach ($attachments as $att): ?>
                         <div class="attach-item">
                             <?php if (str_starts_with((string)$att['mime'], 'image/')): ?>
-                                <img class="attach-thumb" src="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>" alt="">
+                                <img class="attach-thumb" src="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>" alt="" data-preview-url="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>" data-preview-type="image" data-preview-name="<?= e($att['original_name']) ?>" data-preview-download="<?= e(url('attachment', ['id' => $att['id'], 'download' => 1])) ?>">
                             <?php else: ?>
                                 <span class="attach-thumb pdf"><?= icon('file', 18) ?></span>
                             <?php endif; ?>
                             <div class="attach-meta">
-                                <a href="<?= e(url('attachment', ['id' => $att['id']])) ?>" target="_blank" rel="noopener"><?= e($att['original_name']) ?></a>
-                                <small><?= e(Attachments::humanSize((int)$att['size'])) ?> · <?= e(date('Y-m-d H:i', strtotime($att['created_at']))) ?></small>
+                                <a href="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>"
+                                   data-preview-url="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>"
+                                   data-preview-type="<?= str_starts_with((string)$att['mime'], 'image/') ? 'image' : 'pdf' ?>"
+                                   data-preview-name="<?= e($att['original_name']) ?>"
+                                   data-preview-download="<?= e(url('attachment', ['id' => $att['id'], 'download' => 1])) ?>"><?= e($att['original_name']) ?></a>
+                                <small><?= e(Attachments::humanSize((int)$att['size'])) ?> · <?= e(date('Y-m-d H:i', strtotime($att['created_at']))) ?> · <a href="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>"
+                                   data-preview-url="<?= e(url('attachment', ['id' => $att['id'], 'inline' => 1])) ?>"
+                                   data-preview-type="<?= str_starts_with((string)$att['mime'], 'image/') ? 'image' : 'pdf' ?>"
+                                   data-preview-name="<?= e($att['original_name']) ?>"
+                                   data-preview-download="<?= e(url('attachment', ['id' => $att['id'], 'download' => 1])) ?>">预览</a></small>
                             </div>
                             <form method="post" action="<?= e(url('transactions', ['action' => 'attachment_delete', 'id' => $id])) ?>" data-confirm="删除这份凭据？" style="display:inline">
                                 <?= csrf_field() ?>

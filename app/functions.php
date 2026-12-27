@@ -282,7 +282,7 @@ function category_with_children(int $userId, int $categoryId): array
     if ($categoryId <= 0) {
         return [];
     }
-    $rows = all('SELECT id, parent_id FROM categories WHERE user_id = ?', [$userId]);
+    $rows = all('SELECT id, parent_id FROM categories WHERE ledger_id = ?', [ledger_id($userId)]);
     $children = [];
     foreach ($rows as $r) {
         $children[(int)$r['parent_id']][] = (int)$r['id'];
@@ -304,8 +304,8 @@ function category_with_children(int $userId, int $categoryId): array
 /** 构造交易查询的 WHERE 与参数 */
 function build_tx_where(int $userId, array $f): array
 {
-    $where = ['t.user_id = ?'];
-    $params = [$userId];
+    $where = ['t.ledger_id = ?'];
+    $params = [ledger_id($userId)];
 
     $where[] = 't.occurred_at BETWEEN ? AND ?';
     $params[] = $f['start'];
@@ -350,7 +350,7 @@ function fetch_transactions(int $userId, array $f, int $limit = 50, int $offset 
     [$where, $params] = build_tx_where($userId, $f);
     $sql = "SELECT t.*, a.name AS account_name, ta.name AS to_account_name,
                    c.name AS category_name, c.icon AS category_icon,
-                   (SELECT COUNT(*) FROM attachments at WHERE at.transaction_id = t.id AND at.user_id = t.user_id) AS attachment_count
+                   (SELECT COUNT(*) FROM attachments at WHERE at.transaction_id = t.id) AS attachment_count
             FROM transactions t
             LEFT JOIN accounts a ON a.id = t.account_id
             LEFT JOIN accounts ta ON ta.id = t.to_account_id
@@ -395,6 +395,7 @@ function period_totals(int $userId, string $start, string $end, array $extra = [
 /** 账户余额（含转账） */
 function account_balances(int $userId, bool $withArchived = false): array
 {
+    $lid = ledger_id($userId);
     $sql = "SELECT a.*,
         a.initial_balance + COALESCE(SUM(CASE
             WHEN t.type='income' AND t.account_id=a.id THEN t.amount
@@ -403,11 +404,11 @@ function account_balances(int $userId, bool $withArchived = false): array
             WHEN t.type='transfer' AND t.to_account_id=a.id THEN t.amount
             ELSE 0 END), 0) AS balance
         FROM accounts a
-        LEFT JOIN transactions t ON t.user_id = a.user_id AND (t.account_id = a.id OR t.to_account_id = a.id)
-        WHERE a.user_id = ?" . ($withArchived ? '' : ' AND a.archived = 0') . "
+        LEFT JOIN transactions t ON t.ledger_id = a.ledger_id AND (t.account_id = a.id OR t.to_account_id = a.id)
+        WHERE a.ledger_id = ?" . ($withArchived ? '' : ' AND a.archived = 0') . "
         GROUP BY a.id
         ORDER BY a.sort ASC, a.id ASC";
-    return all($sql, [$userId]);
+    return all($sql, [$lid]);
 }
 
 function total_assets(int $userId): float
@@ -422,8 +423,8 @@ function total_assets(int $userId): float
 /** 分类汇总（按分类统计金额） */
 function category_breakdown(int $userId, string $type, string $start, string $end, int $accountId = 0): array
 {
-    $where = "t.user_id = ? AND t.type = ? AND t.occurred_at BETWEEN ? AND ?";
-    $params = [$userId, $type, $start, $end];
+    $where = "t.ledger_id = ? AND t.type = ? AND t.occurred_at BETWEEN ? AND ?";
+    $params = [ledger_id($userId), $type, $start, $end];
     if ($accountId > 0) {
         $where .= ' AND (t.account_id = ? OR t.to_account_id = ?)';
         $params[] = $accountId;
@@ -454,8 +455,8 @@ function daily_series(int $userId, string $start, string $end): array
                     COALESCE(SUM(CASE WHEN t.type='expense' THEN t.amount END),0) AS expense,
                     COALESCE(SUM(CASE WHEN t.type='transfer' THEN t.fee END),0) AS fee
                  FROM transactions t
-                 WHERE t.user_id = ? AND t.occurred_at BETWEEN ? AND ?
-                 GROUP BY DATE(t.occurred_at)", [$userId, $start, $end]);
+                 WHERE t.ledger_id = ? AND t.occurred_at BETWEEN ? AND ?
+                 GROUP BY DATE(t.occurred_at)", [ledger_id($userId), $start, $end]);
     $map = [];
     foreach ($rows as $r) {
         $map[$r['d']] = $r;
@@ -484,8 +485,8 @@ function monthly_series(int $userId, int $year): array
                     COALESCE(SUM(CASE WHEN t.type='expense' THEN t.amount END),0) AS expense,
                     COALESCE(SUM(CASE WHEN t.type='transfer' THEN t.fee END),0) AS fee
                  FROM transactions t
-                 WHERE t.user_id = ? AND YEAR(t.occurred_at) = ?
-                 GROUP BY MONTH(t.occurred_at)", [$userId, $year]);
+                 WHERE t.ledger_id = ? AND YEAR(t.occurred_at) = ?
+                 GROUP BY MONTH(t.occurred_at)", [ledger_id($userId), $year]);
     $map = [];
     foreach ($rows as $r) {
         $map[(int)$r['m']] = $r;
@@ -505,12 +506,13 @@ function monthly_series(int $userId, int $year): array
 /** 当年计划进度 */
 function budget_progress(int $userId, int $year): array
 {
-    $budgets = all('SELECT * FROM budgets WHERE user_id = ? AND year = ? ORDER BY type, id', [$userId, $year]);
+    $lid = ledger_id($userId);
+    $budgets = all('SELECT * FROM budgets WHERE ledger_id = ? AND year = ? ORDER BY type, id', [$lid, $year]);
     $start = "$year-01-01 00:00:00";
     $end = "$year-12-31 23:59:59";
-    $incomeActual = (float)scalar("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE user_id=? AND type='income' AND occurred_at BETWEEN ? AND ?", [$userId, $start, $end], 0);
-    $expenseActual = (float)scalar("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE user_id=? AND type='expense' AND occurred_at BETWEEN ? AND ?", [$userId, $start, $end], 0)
-        + (float)scalar("SELECT COALESCE(SUM(fee),0) FROM transactions WHERE user_id=? AND type='transfer' AND occurred_at BETWEEN ? AND ?", [$userId, $start, $end], 0);
+    $incomeActual = (float)scalar("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE ledger_id=? AND type='income' AND occurred_at BETWEEN ? AND ?", [$lid, $start, $end], 0);
+    $expenseActual = (float)scalar("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE ledger_id=? AND type='expense' AND occurred_at BETWEEN ? AND ?", [$lid, $start, $end], 0)
+        + (float)scalar("SELECT COALESCE(SUM(fee),0) FROM transactions WHERE ledger_id=? AND type='transfer' AND occurred_at BETWEEN ? AND ?", [$lid, $start, $end], 0);
 
     $planIncome = 0.0;
     $planExpense = 0.0;
@@ -535,7 +537,7 @@ function budget_progress(int $userId, int $year): array
 /** 待收待支 */
 function debt_summary(int $userId): array
 {
-    $rows = all("SELECT * FROM debts WHERE user_id = ? AND status = 'open' ORDER BY (due_date IS NULL), due_date ASC, id DESC", [$userId]);
+    $rows = all("SELECT * FROM debts WHERE ledger_id = ? AND status = 'open' ORDER BY (due_date IS NULL), due_date ASC, id DESC", [ledger_id($userId)]);
     $in = 0.0;
     $out = 0.0;
     foreach ($rows as $r) {
@@ -551,8 +553,8 @@ function debt_summary(int $userId): array
 /** 分类树（扁平化，带 depth 与 path） */
 function category_tree(int $userId, string $type = ''): array
 {
-    $sql = 'SELECT * FROM categories WHERE user_id = ? AND archived = 0';
-    $params = [$userId];
+    $sql = 'SELECT * FROM categories WHERE ledger_id = ? AND archived = 0';
+    $params = [ledger_id($userId)];
     if ($type !== '') {
         $sql .= ' AND type = ?';
         $params[] = $type;
@@ -607,7 +609,17 @@ function unread_count(int $userId): int
  * ---------------------------------------------------------- */
 function seed_user_data(int $userId, bool $demo = false): void
 {
-    $has = (int)scalar('SELECT COUNT(*) FROM accounts WHERE user_id = ?', [$userId], 0);
+    $lid = ledger_id($userId);
+    seed_ledger_data($lid, $userId, $demo);
+}
+
+/** 为一个新账本写入默认账户与多级分类 */
+function seed_ledger_data(int $ledgerId, int $userId, bool $demo = false): void
+{
+    if ($ledgerId <= 0) {
+        return;
+    }
+    $has = (int)scalar('SELECT COUNT(*) FROM accounts WHERE ledger_id = ?', [$ledgerId], 0);
     if ($has > 0) {
         return;
     }
@@ -618,8 +630,8 @@ function seed_user_data(int $userId, bool $demo = false): void
         ['银行卡', 'bank', 0, 4],
     ];
     foreach ($accounts as [$name, $type, $init, $sort]) {
-        q('INSERT INTO accounts (user_id, name, type, initial_balance, sort, created_at) VALUES (?,?,?,?,?,?)',
-            [$userId, $name, $type, $init, $sort, now()]);
+        q('INSERT INTO accounts (user_id, ledger_id, name, type, initial_balance, sort, created_at) VALUES (?,?,?,?,?,?,?)',
+            [$userId, $ledgerId, $name, $type, $init, $sort, now()]);
     }
 
     $expense = [
@@ -644,27 +656,28 @@ function seed_user_data(int $userId, bool $demo = false): void
     foreach (['expense' => $expense, 'income' => $income] as $type => $groups) {
         foreach ($groups as $parent => $children) {
             $sort += 10;
-            q('INSERT INTO categories (user_id, name, type, parent_id, sort) VALUES (?,?,?,NULL,?)',
-                [$userId, $parent, $type, $sort]);
+            q('INSERT INTO categories (user_id, ledger_id, name, type, parent_id, sort) VALUES (?,?,?,?,NULL,?)',
+                [$userId, $ledgerId, $parent, $type, $sort]);
             $pid = (int)db()->lastInsertId();
             $cs = 0;
             foreach ($children as $child) {
                 $cs += 10;
-                q('INSERT INTO categories (user_id, name, type, parent_id, sort) VALUES (?,?,?,?,?)',
-                    [$userId, $child, $type, $pid, $cs]);
+                q('INSERT INTO categories (user_id, ledger_id, name, type, parent_id, sort) VALUES (?,?,?,?,?,?)',
+                    [$userId, $ledgerId, $child, $type, $pid, $cs]);
             }
         }
     }
 
     if ($demo) {
-        seed_demo_transactions($userId);
+        seed_demo_transactions($userId, $ledgerId);
     }
 }
 
-function seed_demo_transactions(int $userId): void
+function seed_demo_transactions(int $userId, int $ledgerId = 0): void
 {
-    $accounts = all('SELECT id, name FROM accounts WHERE user_id = ? ORDER BY id', [$userId]);
-    $cats = all("SELECT id, name, type FROM categories WHERE user_id = ? AND parent_id IS NOT NULL", [$userId]);
+    $lid = $ledgerId > 0 ? $ledgerId : ledger_id($userId);
+    $accounts = all('SELECT id, name FROM accounts WHERE ledger_id = ? ORDER BY id', [$lid]);
+    $cats = all("SELECT id, name, type FROM categories WHERE ledger_id = ? AND parent_id IS NOT NULL", [$lid]);
     if (!$accounts || !$cats) {
         return;
     }
@@ -677,20 +690,20 @@ function seed_demo_transactions(int $userId): void
         $acc = $accounts[array_rand($accounts)];
         if ($i % 20 === 0) {
             $cat = $incomeCats[array_rand($incomeCats)];
-            q('INSERT INTO transactions (user_id, type, account_id, category_id, amount, occurred_at, note, created_at)
-               VALUES (?,?,?,?,?,?,?,?)',
-                [$userId, 'income', $acc['id'], $cat['id'], random_int(300, 600) * 10, $date, '兼职收入', now()]);
+            q('INSERT INTO transactions (user_id, ledger_id, type, account_id, category_id, amount, occurred_at, note, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?)',
+                [$userId, $lid, 'income', $acc['id'], $cat['id'], random_int(300, 600) * 10, $date, '兼职收入', now()]);
         } else {
             $cat = $expenseCats[array_rand($expenseCats)];
-            q('INSERT INTO transactions (user_id, type, account_id, category_id, amount, occurred_at, note, created_at)
-               VALUES (?,?,?,?,?,?,?,?)',
-                [$userId, 'expense', $acc['id'], $cat['id'], random_int(8, 260) + 0.5, $date, $notes[array_rand($notes)], now()]);
+            q('INSERT INTO transactions (user_id, ledger_id, type, account_id, category_id, amount, occurred_at, note, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?)',
+                [$userId, $lid, 'expense', $acc['id'], $cat['id'], random_int(8, 260) + 0.5, $date, $notes[array_rand($notes)], now()]);
         }
     }
     // 一个月初工资
-    q('INSERT INTO transactions (user_id, type, account_id, category_id, amount, occurred_at, note, created_at)
-       VALUES (?,?,?,?,?,?,?,?)',
-        [$userId, 'income', $accounts[0]['id'], $incomeCats[0]['id'], 8500, date('Y-m-05 09:00:00'), '工资', now()]);
+    q('INSERT INTO transactions (user_id, ledger_id, type, account_id, category_id, amount, occurred_at, note, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?)',
+        [$userId, $lid, 'income', $accounts[0]['id'], $incomeCats[0]['id'], 8500, date('Y-m-05 09:00:00'), '工资', now()]);
 }
 
 /** 当前登录用户可用的快捷预设 */
@@ -743,10 +756,15 @@ function dashboard_cards_default(): array
  */
 function tx_create(int $userId, array $d): int
 {
-    $tx = tx_normalize($userId, $d, null);
-    q('INSERT INTO transactions (user_id, type, account_id, to_account_id, category_id, amount, fee, occurred_at, note, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?)', [
-        $userId, $tx['type'], $tx['account_id'], $tx['to_account_id'], $tx['category_id'],
+    $lid = (int)($d['ledger_id'] ?? 0);
+    if ($lid <= 0) {
+        $lid = ledger_id($userId);
+    }
+    Ledger::assert($lid, $userId, Ledger::ROLE_EDIT);
+    $tx = tx_normalize($userId, $d, null, $lid);
+    q('INSERT INTO transactions (user_id, ledger_id, type, account_id, to_account_id, category_id, amount, fee, occurred_at, note, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)', [
+        $userId, $lid, $tx['type'], $tx['account_id'], $tx['to_account_id'], $tx['category_id'],
         $tx['amount'], $tx['fee'], $tx['occurred_at'], $tx['note'], now(),
     ]);
     return (int)db()->lastInsertId();
@@ -755,26 +773,31 @@ function tx_create(int $userId, array $d): int
 /** 修改流水 */
 function tx_update(int $userId, int $id, array $d): void
 {
-    $exists = one('SELECT id FROM transactions WHERE id = ? AND user_id = ?', [$id, $userId]);
+    $lid = ledger_id($userId);
+    Ledger::assert($lid, $userId, Ledger::ROLE_EDIT);
+    $exists = one('SELECT id FROM transactions WHERE id = ? AND ledger_id = ?', [$id, $lid]);
     if (!$exists) {
         throw new InvalidArgumentException('流水不存在');
     }
-    $tx = tx_normalize($userId, $d, $id);
-    q('UPDATE transactions SET type=?, account_id=?, to_account_id=?, category_id=?, amount=?, fee=?, occurred_at=?, note=?, updated_at=? WHERE id=? AND user_id=?', [
+    $tx = tx_normalize($userId, $d, $id, $lid);
+    q('UPDATE transactions SET type=?, account_id=?, to_account_id=?, category_id=?, amount=?, fee=?, occurred_at=?, note=?, updated_at=? WHERE id=? AND ledger_id=?', [
         $tx['type'], $tx['account_id'], $tx['to_account_id'], $tx['category_id'],
-        $tx['amount'], $tx['fee'], $tx['occurred_at'], $tx['note'], now(), $id, $userId,
+        $tx['amount'], $tx['fee'], $tx['occurred_at'], $tx['note'], now(), $id, $lid,
     ]);
 }
 
 function tx_delete(int $userId, int $id): void
 {
+    $lid = ledger_id($userId);
+    Ledger::assert($lid, $userId, Ledger::ROLE_EDIT);
     Attachments::deleteForTransaction($id, $userId);
-    q('DELETE FROM transactions WHERE id = ? AND user_id = ?', [$id, $userId]);
+    q('DELETE FROM transactions WHERE id = ? AND ledger_id = ?', [$id, $lid]);
 }
 
 /** 校验并规整流水输入 */
-function tx_normalize(int $userId, array $d, ?int $id): array
+function tx_normalize(int $userId, array $d, ?int $id, int $ledgerId = 0): array
 {
+    $lid = $ledgerId > 0 ? $ledgerId : ledger_id($userId);
     $type = (string)($d['type'] ?? 'expense');
     if (!in_array($type, ['income', 'expense', 'transfer'], true)) {
         throw new InvalidArgumentException('未知的收支类型');
@@ -792,7 +815,7 @@ function tx_normalize(int $userId, array $d, ?int $id): array
     }
 
     $accountId = (int)($d['account_id'] ?? 0);
-    if ($accountId <= 0 || !one('SELECT id FROM accounts WHERE id = ? AND user_id = ?', [$accountId, $userId])) {
+    if ($accountId <= 0 || !one('SELECT id FROM accounts WHERE id = ? AND ledger_id = ?', [$accountId, $lid])) {
         throw new InvalidArgumentException('请选择有效的账户');
     }
 
@@ -800,7 +823,7 @@ function tx_normalize(int $userId, array $d, ?int $id): array
     $categoryId = null;
     if ($type === 'transfer') {
         $to = (int)($d['to_account_id'] ?? 0);
-        if ($to <= 0 || $to === $accountId || !one('SELECT id FROM accounts WHERE id = ? AND user_id = ?', [$to, $userId])) {
+        if ($to <= 0 || $to === $accountId || !one('SELECT id FROM accounts WHERE id = ? AND ledger_id = ?', [$to, $lid])) {
             throw new InvalidArgumentException('请选择不同的转入账户');
         }
         $toAccountId = $to;
@@ -809,7 +832,7 @@ function tx_normalize(int $userId, array $d, ?int $id): array
         $fee = 0.0;
         $cat = (int)($d['category_id'] ?? 0);
         if ($cat > 0) {
-            $row = one('SELECT id FROM categories WHERE id = ? AND user_id = ?', [$cat, $userId]);
+            $row = one('SELECT id FROM categories WHERE id = ? AND ledger_id = ?', [$cat, $lid]);
             if (!$row) {
                 throw new InvalidArgumentException('分类不存在');
             }
@@ -866,6 +889,7 @@ function run_recurring_rule(array $rule): int
 {
     $uid = (int)$rule['user_id'];
     $id = tx_create($uid, [
+        'ledger_id' => (int)($rule['ledger_id'] ?? 0),
         'type' => $rule['type'],
         'account_id' => $rule['account_id'],
         'to_account_id' => $rule['to_account_id'],
@@ -894,7 +918,7 @@ function category_actual(int $userId, int $categoryId, string $type, int $year):
         return 0.0;
     }
     $in = implode(',', array_fill(0, count($ids), '?'));
-    $params = array_merge([$userId, $type, "$year-01-01 00:00:00", "$year-12-31 23:59:59"], $ids);
+    $params = array_merge([ledger_id($userId), $type, "$year-01-01 00:00:00", "$year-12-31 23:59:59"], $ids);
     return (float)scalar("SELECT COALESCE(SUM(amount),0) FROM transactions
-        WHERE user_id=? AND type=? AND occurred_at BETWEEN ? AND ? AND category_id IN ($in)", $params, 0);
+        WHERE ledger_id=? AND type=? AND occurred_at BETWEEN ? AND ? AND category_id IN ($in)", $params, 0);
 }

@@ -429,6 +429,172 @@
         });
     });
 
+    /* ---------------- 凭据预览 ---------------- */
+    const previewDlg = $('#previewDialog');
+    if (previewDlg) {
+        const previewBody = $('[data-preview-body]', previewDlg);
+        const previewTitle = $('[data-preview-title]', previewDlg);
+        const previewMeta = $('[data-preview-meta]', previewDlg);
+        const previewDownload = $('[data-preview-download]', previewDlg);
+
+        function closePreview() {
+            previewDlg.close();
+            if (previewBody) previewBody.innerHTML = '';
+        }
+        $$('[data-preview-url]').forEach(function (el) {
+            el.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                const url = el.dataset.previewUrl;
+                if (!url) return;
+                const type = el.dataset.previewType === 'image' ? 'image' : 'pdf';
+                const name = el.dataset.previewName || '凭据';
+                previewTitle.textContent = name;
+                previewMeta.textContent = type === 'image' ? '图片凭据' : 'PDF 凭据';
+                previewDownload.href = el.dataset.previewDownload || url;
+                previewBody.innerHTML = '';
+                if (type === 'image') {
+                    const img = document.createElement('img');
+                    img.src = url;
+                    img.alt = name;
+                    previewBody.appendChild(img);
+                } else {
+                    const frame = document.createElement('iframe');
+                    frame.src = url;
+                    frame.title = name;
+                    previewBody.appendChild(frame);
+                }
+                previewDlg.showModal();
+            });
+        });
+        $$('[data-close-preview]', previewDlg).forEach(function (b) {
+            b.addEventListener('click', closePreview);
+        });
+        previewDlg.addEventListener('click', function (ev) {
+            if (ev.target === previewDlg) closePreview();
+        });
+        previewDlg.addEventListener('close', function () {
+            if (previewBody) previewBody.innerHTML = '';
+        });
+    }
+
+    /* ---------------- 记账先上传凭据，再保存账目 ---------------- */
+    const progressBox = $('#txProgress');
+    const tpTitle = progressBox ? $('[data-tp-title]', progressBox) : null;
+    const tpStep = progressBox ? $('[data-tp-step]', progressBox) : null;
+    const tpBar = progressBox ? $('[data-tp-bar]', progressBox) : null;
+    const tpHint = progressBox ? $('[data-tp-hint]', progressBox) : null;
+
+    function showProgress(title, step, hint, percent, isError) {
+        if (!progressBox) return;
+        progressBox.hidden = false;
+        progressBox.classList.toggle('is-error', !!isError);
+        if (tpTitle) tpTitle.textContent = title;
+        if (tpStep) tpStep.textContent = step;
+        if (tpHint) tpHint.textContent = hint || '';
+        if (tpBar) tpBar.style.width = Math.max(4, Math.min(100, percent || 0)) + '%';
+    }
+    function hideProgress(delay) {
+        if (!progressBox) return;
+        setTimeout(function () { progressBox.hidden = true; }, delay || 0);
+    }
+
+    $$('form[data-tx-form]').forEach(function (form) {
+        const fileInput = form.querySelector('input[type="file"][name="attachments[]"]');
+        const submitBtn0 = form.querySelector('button[type="submit"]');
+        if (submitBtn0 && !submitBtn0.dataset.originalText) submitBtn0.dataset.originalText = submitBtn0.textContent;
+        form.addEventListener('submit', function (ev) {
+            if (form.dataset.uploading === '1') return;
+            if (form.querySelector('input[name="upload_token"]')) return;
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            const oldText = submitBtn ? (submitBtn.dataset.originalText || submitBtn.textContent) : '';
+            const files = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
+
+            function restore() {
+                form.dataset.uploading = '0';
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = oldText;
+                }
+            }
+
+            ev.preventDefault();
+            form.dataset.uploading = '1';
+
+            // 没有附件：仍然显示进度，立即提交，避免用户以为没反应
+            if (!files.length) {
+                showProgress('正在保存账目', '第 2 步 / 共 2 步', '正在写入流水与余额…', 88);
+                setTimeout(function () { form.submit(); }, 60);
+                return;
+            }
+
+            const fd = new FormData();
+            fd.append('_csrf', window.INK.csrf || '');
+            const txInput = form.querySelector('input[name="transaction_id"]');
+            if (txInput) fd.append('transaction_id', txInput.value);
+            files.forEach(function (f) { fd.append('attachments[]', f, f.name); });
+
+            showProgress('正在上传凭据', '第 1 步 / 共 2 步', files.length + ' 个文件 · 准备上传', 6);
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = '上传中…';
+            }
+
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', window.INK.uploadUrl || 'index.php?r=attachment_upload', true);
+            xhr.timeout = 180000;
+            xhr.upload.onprogress = function (e) {
+                if (!e.lengthComputable) return;
+                const pct = Math.round(e.loaded / e.total * 100);
+                showProgress('正在上传凭据', '第 1 步 / 共 2 步', files.length + ' 个文件 · ' + pct + '%', Math.max(8, pct * 0.85));
+            };
+            xhr.onload = function () {
+                let data = null;
+                try { data = JSON.parse(xhr.responseText); } catch (e) {}
+                if (!data || !data.ok) {
+                    const msg = (data && data.error) ? data.error : '凭据上传失败（HTTP ' + xhr.status + '）';
+                    showProgress('凭据上传失败', '第 1 步 / 共 2 步', msg, 100, true);
+                    hideProgress(6500);
+                    restore();
+                    toast(msg, 'err');
+                    return;
+                }
+                const token = document.createElement('input');
+                token.type = 'hidden';
+                token.name = 'upload_token';
+                token.value = data.token;
+                form.appendChild(token);
+                if (fileInput) fileInput.disabled = true;
+                if (submitBtn) submitBtn.textContent = '保存中…';
+                showProgress('凭据已上传，正在保存账目', '第 2 步 / 共 2 步', data.count + ' 份凭据已就绪 · 正在写入流水…', 94);
+                setTimeout(function () { form.submit(); }, 120);
+            };
+            xhr.onerror = function () {
+                showProgress('上传中断', '第 1 步 / 共 2 步', '网络连接失败，请检查后重试', 100, true);
+                hideProgress(6500);
+                restore();
+                toast('凭据上传失败，请重试', 'err');
+            };
+            xhr.ontimeout = function () {
+                showProgress('上传超时', '第 1 步 / 共 2 步', '文件较大或网络较慢，请重试', 100, true);
+                hideProgress(6500);
+                restore();
+            };
+            xhr.send(fd);
+        });
+    });
+
+    /* ---------------- 发消息：接收范围 ---------------- */
+    const msgScope = $('[data-msg-scope]');
+    const msgOne = $('[data-msg-one]');
+    if (msgScope && msgOne) {
+        const syncScope = function () {
+            msgOne.hidden = msgScope.value !== 'one';
+        };
+        msgScope.addEventListener('change', syncScope);
+        syncScope();
+    }
+
     /* ---------------- PWA ---------------- */
     if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {

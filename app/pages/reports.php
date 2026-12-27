@@ -40,12 +40,12 @@ $accountRows = all("SELECT a.name,
         COALESCE(SUM(CASE WHEN t.type='transfer' AND t.account_id=a.id THEN -(t.amount + t.fee)
                           WHEN t.type='transfer' AND t.to_account_id=a.id THEN t.amount END),0) AS tr
     FROM accounts a
-    LEFT JOIN transactions t ON t.user_id = a.user_id
+    LEFT JOIN transactions t ON t.ledger_id = a.ledger_id
         AND (t.account_id = a.id OR t.to_account_id = a.id)
         AND t.occurred_at BETWEEN ? AND ?
-    WHERE a.user_id = ? AND a.archived = 0" . ($accountId ? " AND a.id = " . (int)$accountId : "") . "
+    WHERE a.ledger_id = ? AND a.archived = 0" . ($accountId ? " AND a.id = " . (int)$accountId : "") . "
     GROUP BY a.id, a.name
-    ORDER BY a.sort", [$start, $end, $uid]);
+    ORDER BY a.sort", [$start, $end, ledger_id($uid)]);
 
 $sym = setting('currency_symbol', '¥', 0);
 $maxExpense = $expenseRows ? max(array_column($expenseRows, 'total')) : 1;

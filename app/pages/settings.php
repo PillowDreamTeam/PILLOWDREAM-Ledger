@@ -5,7 +5,7 @@ require_once APP_ROOT . '/app/Backup.php';
 
 $uid = (int)Auth::id();
 $tab = (string)input('tab', 'general');
-if (!in_array($tab, ['general', 'ai', 'mail', 'backup', 'update'], true)) {
+if (!in_array($tab, ['general', 'appearance', 'ai', 'mail', 'backup', 'update'], true)) {
     $tab = 'general';
 }
 
@@ -20,6 +20,12 @@ if (is_post()) {
                 set_setting('theme', input('default_theme') === 'dark' ? 'dark' : 'light', 0);
                 flash('常规设置已保存');
                 redirect(url('settings', ['tab' => 'general']));
+
+            case 'save_appearance':
+                Branding::saveCss((string)($_POST['custom_css'] ?? ''));
+                Branding::saveFavicon($_FILES['favicon'] ?? null, input('remove_favicon') === '1');
+                flash('站点外观已保存，刷新页面即可看到效果');
+                redirect(url('settings', ['tab' => 'appearance']));
 
             case 'save_ai':
                 $key = trim((string)($_POST['deepseek_api_key'] ?? ''));
@@ -124,8 +130,21 @@ if (is_post()) {
 
             case 'apply_update':
                 $res = Updater::applyUpload($uid);
-                flash('已从 v' . $res['from'] . ' 更新到 v' . $res['version'] . '，共写入 ' . $res['files'] . ' 个文件。代码备份：' . $res['backup']);
-                redirect(url('settings', ['tab' => 'update']));
+                $next = url('settings', ['tab' => 'update', 'updated' => time()]);
+                // 更新刚写完文件，直接渲染一个不依赖新布局的完成页，避免首个请求读到新旧混合代码而白屏
+                header('Content-Type: text/html; charset=utf-8');
+                echo '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                    . '<title>更新完成 · ' . e(setting('site_name', '枕梦记账 PILLOWDREAM Ledger', 0)) . '</title>'
+                    . '<style>body{margin:0;background:#f6f6f4;color:#111;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;display:grid;place-items:center;min-height:100vh}'
+                    . '.box{background:#fff;border:1px solid #e4e4df;border-radius:20px;padding:40px 36px;max-width:440px;margin:24px;text-align:center;box-shadow:0 18px 60px rgba(0,0,0,.06)}'
+                    . '.mark{width:56px;height:56px;border-radius:16px;background:#111;color:#fff;display:grid;place-items:center;margin:0 auto 22px;font-size:26px}'
+                    . 'h1{font-size:22px;margin:0 0 10px}p{color:#777;line-height:1.8;font-size:14px;margin:0 0 22px}'
+                    . 'a{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 22px;border-radius:12px;background:#111;color:#fff;text-decoration:none;font-size:14px}'
+                    . '.meta{font-size:12px;color:#999;margin-top:18px}</style></head><body><div class="box"><div class="mark">枕</div>'
+                    . '<h1>更新完成</h1><p>已从 v' . e((string)$res['from']) . ' 更新到 <b>v' . e((string)$res['version']) . '</b>，写入 ' . (int)$res['files'] . ' 个文件。<br>正在加载新版本，请稍候…</p>'
+                    . '<a href="' . e($next) . '">立即进入</a><div class="meta">代码备份：' . e((string)$res['backup']) . '</div></div>'
+                    . '<script>setTimeout(function(){location.href=' . json_encode($next) . ';},2600);</script></body></html>';
+                exit;
         }
     } catch (Throwable $ex) {
         flash($ex->getMessage(), 'err');
@@ -144,17 +163,20 @@ $maskedKey = $key !== '' ? mb_substr($key, 0, 5) . '••••••••' . 
 $mailCfg = Mailer::config();
 $mailPass = (string)setting('smtp_pass', '', 0);
 $sym = setting('currency_symbol', '¥', 0);
+$favicon = Branding::favicon();
+$customCss = (string)setting('custom_css', '', 0);
 ?>
 <?php ob_start(); ?>
 <div class="page-head">
     <div>
         <h1>设置</h1>
-        <p class="sub">整站参数、AI 接入、邮件推送、备份与系统更新</p>
+        <p class="sub">整站参数、外观与图标、AI 接入、邮件推送、备份与系统更新</p>
     </div>
 </div>
 
 <div class="tabs">
     <a class="<?= $tab === 'general' ? 'is-active' : '' ?>" href="<?= e(url('settings', ['tab' => 'general'])) ?>">常规</a>
+    <a class="<?= $tab === 'appearance' ? 'is-active' : '' ?>" href="<?= e(url('settings', ['tab' => 'appearance'])) ?>">外观与图标</a>
     <a class="<?= $tab === 'ai' ? 'is-active' : '' ?>" href="<?= e(url('settings', ['tab' => 'ai'])) ?>">AI 助手</a>
     <a class="<?= $tab === 'mail' ? 'is-active' : '' ?>" href="<?= e(url('settings', ['tab' => 'mail'])) ?>">邮件与月报</a>
     <a class="<?= $tab === 'backup' ? 'is-active' : '' ?>" href="<?= e(url('settings', ['tab' => 'backup'])) ?>">备份与数据</a>
@@ -190,6 +212,50 @@ $sym = setting('currency_symbol', '¥', 0);
             <p class="small muted">建议每天执行一次 crontab，用于定时记账、自动月报与自动备份：</p>
             <pre class="mono" style="background:var(--soft);padding:10px;border-radius:8px;margin-top:8px;white-space:pre-wrap;word-break:break-all">0 3 * * * php <?= e(APP_ROOT) ?>/cron.php --token=你的CRON密钥</pre>
             <p class="small muted mt-8">密钥在安装时生成，保存在 config/config.php 的 cron_token 字段。</p>
+        </div>
+    </div>
+
+<?php elseif ($tab === 'appearance'): ?>
+    <div class="grid-2" style="align-items:start">
+        <div class="card">
+            <div class="card-head"><h2>站点图标</h2><span class="hint">favicon / 手机桌面图标</span></div>
+            <div class="favicon-preview">
+                <?php if ($favicon): ?>
+                    <img src="<?= e(Branding::faviconUrl()) ?>" alt="站点图标">
+                <?php else: ?>
+                    <span class="favicon-empty">枕</span>
+                <?php endif; ?>
+                <div>
+                    <strong><?= $favicon ? '已使用自定义图标' : '正在使用默认图标' ?></strong>
+                    <small><?= $favicon ? e($favicon['name']) : 'PNG / ICO / JPG，建议 192×192 或 512×512' ?></small>
+                </div>
+            </div>
+            <form method="post" action="<?= e(url('settings', ['tab' => 'appearance'])) ?>" enctype="multipart/form-data" class="sheet-form" style="padding:0;margin-top:16px" data-once>
+                <?= csrf_field() ?><input type="hidden" name="action" value="save_appearance">
+                <label class="field"><span class="field-label">上传新图标 <span class="muted" style="font-weight:400">PNG / ICO / JPG，≤512KB</span></span>
+                    <label class="file-field">
+                        <input type="file" name="favicon" accept=".png,.ico,.jpg,.jpeg,image/png,image/x-icon,image/jpeg">
+                        <span class="file-field-btn">选择图标</span>
+                        <span class="file-field-name" data-file-name><?= $favicon ? '当前：' . e($favicon['name']) : '未选择文件' ?></span>
+                    </label>
+                </label>
+                <?php if ($favicon): ?>
+                    <label class="check"><input type="checkbox" name="remove_favicon" value="1"><span>恢复默认图标</span></label>
+                <?php endif; ?>
+                <label class="field mt-16"><span class="field-label">自定义 CSS <span class="muted" style="font-weight:400">全站生效，最多 100KB</span></span>
+                    <textarea name="custom_css" rows="12" class="mono" spellcheck="false" placeholder="/* 例如：&#10;:root { --radius: 18px; }&#10;.card { border-color:#ddd; } */"><?= e($customCss) ?></textarea>
+                </label>
+                <button class="btn btn-dark" type="submit">保存外观</button>
+            </form>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2>样式说明</h2></div>
+            <p class="small muted">图标会同时用于浏览器标签页、登录页、手机添加到主屏幕的图标。自定义 CSS 会追加在内置样式之后，可以调整圆角、间距、颜色等。</p>
+            <div class="divider"></div>
+            <div class="plan-row"><div class="plan-top"><span class="muted">图标地址</span><span class="mono small">index.php?r=brand</span></div></div>
+            <div class="plan-row"><div class="plan-top"><span class="muted">样式作用域</span><b>整站 + 登录页</b></div></div>
+            <div class="plan-row"><div class="plan-top"><span class="muted">权限</span><b>仅系统管理员</b></div></div>
+            <p class="small muted mt-16">自定义 CSS 由管理员直接编写，系统只过滤 <span class="mono">&lt;/style</span> 闭合标签，避免破坏页面结构；请勿粘贴来源不明的样式。</p>
         </div>
     </div>
 

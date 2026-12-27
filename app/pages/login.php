@@ -27,6 +27,7 @@ if (is_post()) {
     }
 }
 $siteName = setting('site_name', '枕梦记账 PILLOWDREAM Ledger', 0);
+$brandCss = Branding::customCss();
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN" data-theme="<?= e(setting('theme', 'light', 0)) ?>">
@@ -36,8 +37,10 @@ $siteName = setting('site_name', '枕梦记账 PILLOWDREAM Ledger', 0);
 <meta name="theme-color" content="#111111">
 <title>登录 · <?= e($siteName) ?></title>
 <link rel="manifest" href="<?= e(base_url('manifest.webmanifest')) ?>">
-<link rel="icon" type="image/png" href="<?= e(base_url('assets/icons/icon-192.png')) ?>">
+<link rel="icon" type="<?= e(Branding::faviconType()) ?>" href="<?= e(Branding::faviconUrl()) ?>">
+<link rel="apple-touch-icon" href="<?= e(Branding::faviconUrl()) ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/css/app.css')) ?>?v=<?= APP_VERSION ?>">
+<?php if ($brandCss !== ''): ?><style id="site-custom-css"><?= $brandCss ?></style><?php endif; ?>
 </head>
 <body>
 <div class="auth-wrap">

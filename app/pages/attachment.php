@@ -18,7 +18,7 @@ $allowed = ['application/pdf', 'image/png', 'image/jpeg'];
 if (!in_array($mime, $allowed, true)) {
     $mime = 'application/octet-stream';
 }
-$inline = input('inline') === '1' && $mime !== 'application/pdf';
+$inline = input('inline') === '1' && in_array($mime, $allowed, true);
 $name = (string)$row['original_name'];
 $ascii = preg_replace('/[^\x20-\x7E]/', '_', $name) ?: 'receipt';
 $ascii = str_replace(['"', '\\'], '_', $ascii);

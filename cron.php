@@ -82,23 +82,26 @@ if (setting('auto_report_enabled', '0', 0) === '1') {
         $log('开始生成 ' . $targetMonth . ' 月度报表');
         [$start, $end] = month_range($targetMonth);
         $sent = 0;
-        $users = all('SELECT * FROM users WHERE status = 1');
         $forcedTo = trim((string)setting('auto_report_email', '', 0));
+        $ledgers = all("SELECT l.*, u.username, u.display_name, u.email FROM ledgers l JOIN users u ON u.id = l.owner_id WHERE l.archived = 0 AND u.status = 1");
 
-        foreach ($users as $user) {
-            $uid = (int)$user['id'];
+        foreach ($ledgers as $ledger) {
+            $uid = (int)$ledger['owner_id'];
+            $lid = (int)$ledger['id'];
+            $ledgerName = (string)$ledger['name'];
+            Ledger::useFor($uid, $lid);
             $totals = period_totals($uid, $start, $end);
             if ($totals['count'] === 0) {
                 continue;
             }
-            $to = $forcedTo !== '' ? $forcedTo : (string)$user['email'];
-            $file = APP_ROOT . '/storage/reports/report-' . $uid . '-' . $targetMonth . '.xlsx';
+            $to = $forcedTo !== '' ? $forcedTo : (string)$ledger['email'];
+            $file = APP_ROOT . '/storage/reports/report-' . $lid . '-' . $targetMonth . '.xlsx';
 
             try {
-                $x = new XlsxWriter('月度账单');
+                $x = new XlsxWriter(mb_substr($ledgerName, 0, 24) ?: '月度账单');
                 $x->setWidths([22, 16, 14, 12]);
-                $x->addRow(['枕梦记账 · ' . date('Y 年 n 月', strtotime($targetMonth . '-01')) . '账单'], 'title', 24);
-                $x->addRow(['用户：' . ($user['display_name'] ?: $user['username']) . '　生成时间：' . now()], 'note');
+                $x->addRow(['枕梦记账 · ' . $ledgerName . ' · ' . date('Y 年 n 月', strtotime($targetMonth . '-01')) . '账单'], 'title', 24);
+                $x->addRow(['账本所有者：' . ($ledger['display_name'] ?: $ledger['username']) . '　生成时间：' . now()], 'note');
                 $x->addBlank();
                 $x->addRow(['收入', '支出', '结余', '笔数'], 'header');
                 $x->addRow([round($totals['income'], 2), round($totals['expense'], 2), round($totals['net'], 2), $totals['count']], 'money');
@@ -123,21 +126,21 @@ if (setting('auto_report_enabled', '0', 0) === '1') {
                 $x->save($file);
 
                 $body = '<div style="font-family:sans-serif;color:#111">'
-                    . '<h2 style="font-weight:600">' . date('Y 年 n 月', strtotime($targetMonth . '-01')) . '账单</h2>'
+                    . '<h2 style="font-weight:600">' . $ledgerName . ' · ' . date('Y 年 n 月', strtotime($targetMonth . '-01')) . '账单</h2>'
                     . '<p>收入 <b>¥' . money($totals['income']) . '</b>　支出 <b>¥' . money($totals['expense']) . '</b>　结余 <b>¥' . money($totals['net']) . '</b></p>'
                     . '<p style="color:#777">共 ' . $totals['count'] . ' 笔记录，Excel 见附件。</p>'
                     . '<p style="color:#aaa;font-size:12px">由枕梦记账 PILLOWDREAM Ledger 自动发送</p></div>';
 
                 if ($to !== '' && Mailer::configured()) {
-                    Mailer::send($to, '枕梦记账月报 · ' . $targetMonth, $body, [
+                    Mailer::send($to, '枕梦记账月报 · ' . $ledgerName . ' · ' . $targetMonth, $body, [
                         ['name' => '枕梦记账月报-' . $targetMonth . '.xlsx', 'data' => (string)file_get_contents($file)],
                     ]);
                     $sent++;
                 }
-                notify($uid, '月度 Excel 已生成', $targetMonth . ' 账单，' . ($to !== '' ? '已发送至 ' . $to : '未设置邮箱，可在此下载'), url('reports', ['mode' => 'month', 'month' => $targetMonth]), 'success');
+                notify($uid, '月度 Excel 已生成', $ledgerName . ' · ' . $targetMonth . ' 账单，' . ($to !== '' ? '已发送至 ' . $to : '未设置邮箱，可在此下载'), url('reports', ['mode' => 'month', 'month' => $targetMonth]), 'success');
             } catch (Throwable $ex) {
-                $log('用户 #' . $uid . ' 月报失败：' . $ex->getMessage());
-                notify($uid, '月度 Excel 生成失败', $ex->getMessage(), url('reports'), 'warn');
+                $log('账本 #' . $lid . ' 月报失败：' . $ex->getMessage());
+                notify($uid, '月度 Excel 生成失败', $ledgerName . '：' . $ex->getMessage(), url('reports'), 'warn');
             }
         }
         set_setting('last_report_month', $targetMonth, 0);
