@@ -5,6 +5,13 @@
 define('APP_ENTRY', true);
 require __DIR__ . '/app/bootstrap.php';
 
+// /phone 兜底：部分服务器（如 Nginx try_files）会把 /phone 回退到本文件。
+$requestPath = (string)(parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+if (preg_match('#/phone(?:/|$)#', $requestPath)) {
+    require APP_ROOT . '/app/phone/entry.php';
+    exit;
+}
+
 $route = (string)($_GET['r'] ?? 'dashboard');
 
 /** 路由表：page => [文件, 所需权限] */

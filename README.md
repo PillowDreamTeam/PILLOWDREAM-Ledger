@@ -21,7 +21,7 @@
 | 发消息 | 管理员向全部或指定成员发站内通知，或通过 SMTP 发送站外邮件；支持标题、正文、站内链接与通知级别 |
 | 界面 | 黑白极简、深浅色主题、桌面侧栏、移动端底部导航 + 悬浮记账 + 底部弹层 |
 | 自适应 | 1440 / 1024 / 768 / 390 宽度适配，表格与图表自适应 |
-| 手机端 | PWA：manifest、Service Worker、独立窗口、图标、安全区适配，可嵌入 App WebView |
+| 手机端 | 独立 `/phone` App 界面：底部 5 Tab、悬浮记账、全屏表单、禁止缩放、桌面访问自动回跳；原响应式页面保持不变；PWA manifest 可添加到主屏幕 |
 | 凭据 | 每笔最多 5 份 PDF / PNG / JPG，单张 ≤10MB；先上传后记账并显示步骤进度；图片与 PDF 可在站内弹窗预览；编辑页删除 |
 | 更新 | 后台「设置 → 系统更新」上传 zip 更新包；自动备份代码与数据库、校验路径与版本、执行增量 SQL、失败回滚代码、保留更新记录 |
 
@@ -187,20 +187,20 @@ zip 根目录（或只有一层子目录）必须包含 `manifest.json`：
 ```json
 {
   "product": "pillowdream-ledger",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "notes": "本次更新说明"
 }
 ```
 
 - `product` 必须为 `pillowdream-ledger`；`version` 为 `x.y.z`，不能低于当前版本（同版本可重装）。
-- 只允许写入：`app/`、`assets/`、`docs/`、`sql/`，以及根文件 `index.php`、`cron.php`、`install.php`、`README.md`、`manifest.webmanifest`、`sw.js`、`VERSION`。
+- 只允许写入：`app/`、`assets/`、`docs/`、`sql/`、`phone/`，以及根文件 `index.php`、`cron.php`、`install.php`、`README.md`、`manifest.webmanifest`、`sw.js`、`VERSION`。
 - **禁止**包含 `config/`、`storage/`、隐藏文件、绝对路径或 `../`；文件数 ≤3000，包体 ≤50MB。
 - `sql/migrations/*.sql` 会在更新后按文件名顺序执行一次，执行记录保存在 `settings.applied_migrations`。
 
 制作示例（从源码根目录执行，不要带 `config/`、`storage/` 和点文件）：
 
 ```bash
-zip -r pillowdream-ledger-1.1.1.zip \
+zip -r pillowdream-ledger-1.1.2.zip \
   manifest.json VERSION index.php cron.php install.php README.md \
   manifest.webmanifest sw.js app assets docs sql
 ```
@@ -211,6 +211,8 @@ zip -r pillowdream-ledger-1.1.1.zip \
 2. 自动把当前 `app/ assets/ docs/ sql/` 与根文件打包到 `storage/updates/code-backup-*.zip`，并创建一份 `pre_update` 的 SQL 备份。
 3. 覆盖允许的文件，写入 `VERSION`，执行 `Schema::ensure(true)` 与待执行迁移。
 4. 成功后写入 `updates` 表并在页面下方显示记录；失败时尝试用代码备份回滚，同时记录失败原因。
+
+> 从 **1.1.1** 升级到 **1.1.2** 时，更新包请不要包含根目录 `phone/`：1.1.1 的更新器还不认识这个目录，会把整包判为非法。1.1.2 首次访问 `/phone` 时会根据 `app/phone/entry.php` 自动补齐入口存根；如果站点根目录不可写，请手动创建 `phone/index.php` 存根（内容为 `<?php define('APP_ENTRY', true); require dirname(__DIR__) . '/app/phone/entry.php';`），或让 Web 服务器把 `/phone` 交给根 `index.php` 处理。完整安装包已包含 `phone/index.php`。
 
 > 更新包只改程序文件，不会覆盖数据库中的账目。涉及表结构变更时请把增量 SQL 放进 `sql/migrations/`；数据库迁移失败无法自动回滚，更新前请保留 `pre_update` 备份。
 >
@@ -240,6 +242,7 @@ zip -r pillowdream-ledger-1.1.1.zip \
 ## 手机端与嵌入 App
 
 - 手机浏览器打开站点后，Android Chrome / iOS Safari 可「添加到主屏幕」，以独立窗口运行。
+- 手机 App 专用入口为 **`/phone`**：独立 App 外壳，底部「首页 / 流水 / 记一笔 / 报表 / 我的」，不缩放，桌面浏览器访问会自动跳回正常后台。原有响应式页面继续可用，两者共用同一套账号、账本与数据。
 - `manifest.webmanifest` 的 `start_url` 为 `./index.php?r=dashboard`，`display` 为 `standalone`；`sw.js` 只缓存 CSS / JS / 图标，不缓存账目页面。
 - 嵌入自有 App 时，用 WebView 打开登录后的站点即可：
   - 开启 JavaScript、DOM Storage、数据库存储；
@@ -255,6 +258,7 @@ zip -r pillowdream-ledger-1.1.1.zip \
 pillowdream-ledger/
 ├─ VERSION               # 当前版本，更新包会改写
 ├─ index.php              # 入口与路由
+├─ phone/index.php        # 手机 App 专用入口（/phone）
 ├─ install.php            # 安装向导（安装后删除）
 ├─ cron.php               # 定时记账 / 备份 / 月报
 ├─ manifest.webmanifest   # PWA
@@ -274,8 +278,9 @@ pillowdream-ledger/
 │  ├─ Attachments.php    # 凭据校验、暂存、绑定、读取、删除
 │  ├─ Schema.php         # 结构版本与增量迁移
 │  ├─ Updater.php        # 更新包校验、备份、应用与回滚
+│  ├─ phone/entry.php     # 手机 App 控制器与屏幕路由
 │  ├─ pages/              # 各页面控制器
-│  └─ views/              # 布局、图标、错误页
+│  └─ views/              # 布局、图标、错误页（views/phone 为 App 屏幕）
 ├─ assets/css|js|icons/   # 样式、交互、SVG 图表、PWA 图标
 ├─ config/config.sample.php
 ├─ sql/schema.sql         # 17 张表
@@ -317,6 +322,18 @@ pillowdream-ledger/
 
 ## 版本记录
 
+### 1.1.2 · 2026-12-28
+
+- 新增手机 App 专用入口 **`/phone`**：独立 App 外壳、底部 5 Tab、悬浮记账按钮、全屏表单、底部筛选弹层，动线与触控尺寸按手机 App 设计。
+- 手机页禁止缩放（viewport + `touch-action` + 手势拦截），桌面浏览器访问 `/phone` 自动 302 回正常后台；原响应式手机页面完全不受影响。
+- 新增手机端首页、流水、账目详情、记账/编辑、报表、账户、分类、年度计划、待收待支、定时记账、通知、AI、设置、账本团队等屏幕。
+- 手机端记账沿用两阶段凭据上传：先上传并显示百分比与步骤，再写入账目；上传成功后禁用文件输入，避免表单二次携带大文件。
+- 手机端支持图片 / PDF 凭据预览、Excel 导出、账本切换、成员权限管理、AI 对话（DeepSeek）与通知中心。
+- 新增 `/phone` manifest 与独立 App 样式/交互资源；Service Worker 缓存升级到 v5。
+- 修复新建账本后没有自动切换到新账本的问题；手机端创建后会立即进入新账本，并自带默认账户与分类。
+- 更新包通过 `app/phone/entry.php` + 自动入口存根兼容旧版更新器；完整安装包仍包含 `phone/index.php`。
+- 版本号提升到 **1.1.2**，数据库结构保持 v3。
+
 ### 1.1.1 · 2026-12-27
 
 - 性能优化：设置项改为单次预载，首屏不再为每个设置 key 单独查询；用户与角色合并为一次查询。
@@ -350,4 +367,4 @@ pillowdream-ledger/
 
 ---
 
-版本 **1.1.1** · 黑白极简，账目自有。
+版本 **1.1.2** · 黑白极简，账目自有。
