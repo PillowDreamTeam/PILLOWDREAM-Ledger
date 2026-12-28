@@ -24,14 +24,16 @@ class Auth
         if (!$uid) {
             return null;
         }
-        $user = one('SELECT * FROM users WHERE id = ? AND status = 1', [$uid]);
+        $user = one('SELECT u.*, r.name AS role_name, r.permissions AS role_permissions
+                     FROM users u LEFT JOIN roles r ON r.id = u.role_id
+                     WHERE u.id = ? AND u.status = 1', [$uid]);
         if (!$user) {
             self::logout();
             return null;
         }
-        $role = one('SELECT * FROM roles WHERE id = ?', [(int)$user['role_id']]);
-        $user['role_name'] = $role['name'] ?? '未分配';
-        $perms = $role ? json_decode((string)$role['permissions'], true) : [];
+        $perms = json_decode((string)($user['role_permissions'] ?? ''), true);
+        unset($user['role_permissions']);
+        $user['role_name'] = $user['role_name'] ?? '未分配';
         $user['permissions'] = is_array($perms) ? $perms : [];
         self::$user = $user;
         return $user;

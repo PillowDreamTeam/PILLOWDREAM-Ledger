@@ -80,6 +80,19 @@ server {
 
     client_max_body_size 60m;
 
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    location = /sw.js {
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+    }
+
+    location ~* \.(css|js|png|jpg|jpeg|svg|webp|woff2?|ico)$ {
+        expires 365d;
+        add_header Cache-Control "public, immutable";
+        access_log off;
+    }
+
     location ~ ^/(config|storage|sql)/ {
         deny all;
         return 403;
@@ -304,6 +317,17 @@ pillowdream-ledger/
 
 ## 版本记录
 
+### 1.1.1 · 2026-12-27
+
+- 性能优化：设置项改为单次预载，首屏不再为每个设置 key 单独查询；用户与角色合并为一次查询。
+- 性能优化：账本列表、账本详情、账户余额、分类树、未读计数增加请求级缓存，减少同一页面内的重复 SQL。
+- 性能优化：流水列表的附件数量从逐行子查询改为一次聚合连接，流水页与概览最近记录明显更快。
+- 性能优化：年度计划统计由 3 次聚合查询合并为 1 次。
+- 性能优化：移除更新完成后固定 2.5 秒等待，更新流程只保留 150ms 缓冲。
+- 移动端流畅度：去掉顶栏与底部 Tab 栏的实时背景模糊，改为纯色背景，缓解中低端手机滚动掉帧。
+- 静态资源启用 gzip 与一年期缓存（带 `?v=` 版本号），Apache 自动生效，Nginx 配置示例已补充。
+- 版本号提升到 **1.1.1**，Service Worker 缓存升级到 v4，数据库结构保持 v3。
+
 ### 1.1.0 · 2026-12-27
 
 - 新增多账本：每个账本独立账户、分类、流水、预算、债务与定时记账；侧栏与手机顶部可直接切换。
@@ -326,4 +350,4 @@ pillowdream-ledger/
 
 ---
 
-版本 **1.1.0** · 黑白极简，账目自有。
+版本 **1.1.1** · 黑白极简，账目自有。

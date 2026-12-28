@@ -16,6 +16,7 @@ class Ledger
     private static array $override = [];
     private static array $roleCache = [];
     private static array $ledgerCache = [];
+    private static array $forUserCache = [];
 
     public static function roleLabels(): array
     {
@@ -94,7 +95,10 @@ class Ledger
         if ($userId <= 0) {
             return [];
         }
-        return all(
+        if (isset(self::$forUserCache[$userId])) {
+            return self::$forUserCache[$userId];
+        }
+        return self::$forUserCache[$userId] = all(
             "SELECT l.*,
                     CASE WHEN l.owner_id = ? THEN 'owner' ELSE COALESCE(lm.role, 'viewer') END AS my_role,
                     (SELECT COUNT(*) FROM ledger_members m2 WHERE m2.ledger_id = l.id) AS member_count
@@ -108,7 +112,7 @@ class Ledger
 
     public static function find(int $ledgerId): ?array
     {
-        if (isset(self::$ledgerCache[$ledgerId])) {
+        if (array_key_exists($ledgerId, self::$ledgerCache)) {
             return self::$ledgerCache[$ledgerId];
         }
         $row = one('SELECT * FROM ledgers WHERE id = ?', [$ledgerId]);
@@ -198,6 +202,7 @@ class Ledger
         q('INSERT INTO ledger_members (ledger_id, user_id, role, created_at) VALUES (?,?,?,?)',
             [$lid, $userId, 'owner', now()]);
         self::$ledgerCache[$lid] = null;
+        unset(self::$forUserCache[$userId]);
         if ($seed) {
             seed_ledger_data($lid, $userId);
         }
@@ -232,12 +237,14 @@ class Ledger
            ON DUPLICATE KEY UPDATE role = VALUES(role)',
             [$ledgerId, $userId, $role, now()]);
         unset(self::$roleCache[$ledgerId . ':' . $userId]);
+        self::$forUserCache = [];
     }
 
     public static function removeMember(int $ledgerId, int $userId): void
     {
         q('DELETE FROM ledger_members WHERE ledger_id = ? AND user_id = ? AND role <> ?', [$ledgerId, $userId, 'owner']);
         unset(self::$roleCache[$ledgerId . ':' . $userId]);
+        self::$forUserCache = [];
     }
 }
 

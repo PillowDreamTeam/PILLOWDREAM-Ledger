@@ -133,8 +133,8 @@ class Updater
             if (function_exists('opcache_reset')) {
                 @opcache_reset();
             }
-            // 兼容 opcache.revalidate_freq=2 的部署：留出重新校验时间，避免刷新后仍读到旧文件
-            usleep(2500000);
+            // opcache 已逐文件失效并整体 reset，只需极短等待让文件系统时间戳稳定
+            usleep(150000);
 
             // 3) 写入版本号并执行结构迁移
             if (@file_put_contents(APP_ROOT . '/VERSION', $version . "\n") === false) {

@@ -151,18 +151,51 @@ function json_out($data, int $code = 200): void
  * ---------------------------------------------------------- */
 function setting(string $key, $default = null, ?int $userId = null)
 {
-    static $cache = [];
-    $userId = $userId ?? (Auth::id() ?? 0);
+    /* 一次性预载站点设置 + 当前用户设置，避免首屏为每个 key 各查一次 */
+    if (!isset($GLOBALS['__setting_cache']) || !is_array($GLOBALS['__setting_cache'])) {
+        $GLOBALS['__setting_cache'] = [];
+    }
+    if (!isset($GLOBALS['__setting_preloaded']) || !is_array($GLOBALS['__setting_preloaded'])) {
+        $GLOBALS['__setting_preloaded'] = [];
+    }
+    $cache = &$GLOBALS['__setting_cache'];
+    $preloaded = &$GLOBALS['__setting_preloaded'];
+
+    $userId = $userId ?? (int)(Auth::id() ?? 0);
+    $ids = [0];
+    $authId = (int)(Auth::id() ?? 0);
+    foreach ([$userId, $authId] as $id) {
+        if ($id > 0 && !in_array($id, $ids, true)) {
+            $ids[] = $id;
+        }
+    }
+    $need = array_values(array_filter($ids, static fn($id) => empty($preloaded[$id])));
+    if ($need) {
+        $ph = implode(',', array_fill(0, count($need), '?'));
+        /* 自定义 CSS 可能接近 100KB，按需单独读取，避免 AJAX/接口请求被它拖慢 */
+        foreach (all("SELECT user_id, skey, svalue FROM settings WHERE user_id IN ($ph) AND skey <> 'custom_css'", $need) as $row) {
+            $cache[(int)$row['user_id'] . ':' . $row['skey']] = $row['svalue'];
+        }
+        foreach ($need as $id) {
+            $preloaded[$id] = true;
+        }
+    }
+
     $ck = $userId . ':' . $key;
     if (array_key_exists($ck, $cache)) {
         return $cache[$ck];
     }
-    $val = scalar('SELECT svalue FROM settings WHERE user_id = ? AND skey = ?', [$userId, $key], null);
-    if ($val === null && $userId !== 0) {
-        $val = scalar('SELECT svalue FROM settings WHERE user_id = 0 AND skey = ?', [$key], null);
+    if ($userId !== 0 && array_key_exists('0:' . $key, $cache)) {
+        return $cache[$ck] = $cache['0:' . $key];
     }
-    $cache[$ck] = $val ?? $default;
-    return $cache[$ck];
+    if ($key === 'custom_css') {
+        $val = scalar('SELECT svalue FROM settings WHERE user_id = ? AND skey = ?', [$userId, $key], null);
+        if ($val === null && $userId !== 0) {
+            $val = scalar('SELECT svalue FROM settings WHERE user_id = 0 AND skey = ?', [$key], null);
+        }
+        return $cache[$ck] = $val ?? $default;
+    }
+    return $cache[$ck] = $default;
 }
 
 function setting_json(string $key, $default = [], ?int $userId = null)
@@ -178,17 +211,38 @@ function setting_json(string $key, $default = [], ?int $userId = null)
 function set_setting(string $key, $value, ?int $userId = null): void
 {
     $userId = $userId ?? (Auth::id() ?? 0);
+    $value = is_scalar($value) || $value === null ? (string)$value : json_encode($value, JSON_UNESCAPED_UNICODE);
     q(
         'INSERT INTO settings (user_id, skey, svalue) VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE svalue = VALUES(svalue)',
-        [$userId, $key, is_scalar($value) || $value === null ? (string)$value : json_encode($value, JSON_UNESCAPED_UNICODE)]
+        [$userId, $key, $value]
     );
+    if (!isset($GLOBALS['__setting_cache']) || !is_array($GLOBALS['__setting_cache'])) {
+        $GLOBALS['__setting_cache'] = [];
+    }
+    $GLOBALS['__setting_cache'][$userId . ':' . $key] = $value;
+    if ($userId === 0) {
+        /* 站点设置更新后，清掉可能缓存了旧站点值的用户级 key */
+        foreach (array_keys($GLOBALS['__setting_cache']) as $k) {
+            if ($k !== '0:' . $key && str_ends_with($k, ':' . $key)) {
+                unset($GLOBALS['__setting_cache'][$k]);
+            }
+        }
+    }
 }
 
 function forget_setting(string $key, ?int $userId = null): void
 {
     $userId = $userId ?? (Auth::id() ?? 0);
     q('DELETE FROM settings WHERE user_id = ? AND skey = ?', [$userId, $key]);
+    unset($GLOBALS['__setting_cache'][$userId . ':' . $key]);
+    if ($userId === 0) {
+        foreach (array_keys($GLOBALS['__setting_cache'] ?? []) as $k) {
+            if (str_ends_with($k, ':' . $key)) {
+                unset($GLOBALS['__setting_cache'][$k]);
+            }
+        }
+    }
 }
 
 /* ------------------------------------------------------------
@@ -282,11 +336,17 @@ function category_with_children(int $userId, int $categoryId): array
     if ($categoryId <= 0) {
         return [];
     }
-    $rows = all('SELECT id, parent_id FROM categories WHERE ledger_id = ?', [ledger_id($userId)]);
-    $children = [];
-    foreach ($rows as $r) {
-        $children[(int)$r['parent_id']][] = (int)$r['id'];
+    static $treeCache = [];
+    $lid = ledger_id($userId);
+    if (!isset($treeCache[$lid])) {
+        $rows = all('SELECT id, parent_id FROM categories WHERE ledger_id = ?', [$lid]);
+        $children = [];
+        foreach ($rows as $r) {
+            $children[(int)$r['parent_id']][] = (int)$r['id'];
+        }
+        $treeCache[$lid] = $children;
     }
+    $children = $treeCache[$lid];
     $ids = [$categoryId];
     $stack = [$categoryId];
     while ($stack) {
@@ -350,11 +410,17 @@ function fetch_transactions(int $userId, array $f, int $limit = 50, int $offset 
     [$where, $params] = build_tx_where($userId, $f);
     $sql = "SELECT t.*, a.name AS account_name, ta.name AS to_account_name,
                    c.name AS category_name, c.icon AS category_icon,
-                   (SELECT COUNT(*) FROM attachments at WHERE at.transaction_id = t.id) AS attachment_count
+                   COALESCE(att.cnt, 0) AS attachment_count
             FROM transactions t
             LEFT JOIN accounts a ON a.id = t.account_id
             LEFT JOIN accounts ta ON ta.id = t.to_account_id
             LEFT JOIN categories c ON c.id = t.category_id
+            LEFT JOIN (
+                SELECT transaction_id, COUNT(*) AS cnt
+                FROM attachments
+                WHERE transaction_id IS NOT NULL
+                GROUP BY transaction_id
+            ) att ON att.transaction_id = t.id
             WHERE $where
             ORDER BY t.occurred_at DESC, t.id DESC
             LIMIT $limit OFFSET $offset";
@@ -395,7 +461,12 @@ function period_totals(int $userId, string $start, string $end, array $extra = [
 /** 账户余额（含转账） */
 function account_balances(int $userId, bool $withArchived = false): array
 {
+    static $cache = [];
     $lid = ledger_id($userId);
+    $ck = $lid . ':' . ($withArchived ? '1' : '0');
+    if (isset($cache[$ck])) {
+        return $cache[$ck];
+    }
     $sql = "SELECT a.*,
         a.initial_balance + COALESCE(SUM(CASE
             WHEN t.type='income' AND t.account_id=a.id THEN t.amount
@@ -408,7 +479,7 @@ function account_balances(int $userId, bool $withArchived = false): array
         WHERE a.ledger_id = ?" . ($withArchived ? '' : ' AND a.archived = 0') . "
         GROUP BY a.id
         ORDER BY a.sort ASC, a.id ASC";
-    return all($sql, [$lid]);
+    return $cache[$ck] = all($sql, [$lid]);
 }
 
 function total_assets(int $userId): float
@@ -510,9 +581,13 @@ function budget_progress(int $userId, int $year): array
     $budgets = all('SELECT * FROM budgets WHERE ledger_id = ? AND year = ? ORDER BY type, id', [$lid, $year]);
     $start = "$year-01-01 00:00:00";
     $end = "$year-12-31 23:59:59";
-    $incomeActual = (float)scalar("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE ledger_id=? AND type='income' AND occurred_at BETWEEN ? AND ?", [$lid, $start, $end], 0);
-    $expenseActual = (float)scalar("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE ledger_id=? AND type='expense' AND occurred_at BETWEEN ? AND ?", [$lid, $start, $end], 0)
-        + (float)scalar("SELECT COALESCE(SUM(fee),0) FROM transactions WHERE ledger_id=? AND type='transfer' AND occurred_at BETWEEN ? AND ?", [$lid, $start, $end], 0);
+    $actual = one("SELECT
+            COALESCE(SUM(CASE WHEN type='income' THEN amount END),0) AS inc,
+            COALESCE(SUM(CASE WHEN type='expense' THEN amount END),0) AS exp,
+            COALESCE(SUM(CASE WHEN type='transfer' THEN fee END),0) AS fee
+        FROM transactions WHERE ledger_id = ? AND occurred_at BETWEEN ? AND ?", [$lid, $start, $end]);
+    $incomeActual = (float)($actual['inc'] ?? 0);
+    $expenseActual = (float)($actual['exp'] ?? 0) + (float)($actual['fee'] ?? 0);
 
     $planIncome = 0.0;
     $planExpense = 0.0;
@@ -553,6 +628,12 @@ function debt_summary(int $userId): array
 /** 分类树（扁平化，带 depth 与 path） */
 function category_tree(int $userId, string $type = ''): array
 {
+    static $cache = [];
+    $lid = ledger_id($userId);
+    $ck = $lid . ':' . $type;
+    if (isset($cache[$ck])) {
+        return $cache[$ck];
+    }
     $sql = 'SELECT * FROM categories WHERE ledger_id = ? AND archived = 0';
     $params = [ledger_id($userId)];
     if ($type !== '') {
@@ -576,7 +657,7 @@ function category_tree(int $userId, string $type = ''): array
         }
     };
     $walk(0, 0, '');
-    return $out;
+    return $cache[$ck] = $out;
 }
 
 function category_options(int $userId, string $type, ?int $selected = null, bool $allowEmpty = false): string
@@ -601,7 +682,11 @@ function notify(int $userId, string $title, string $body = '', string $link = ''
 
 function unread_count(int $userId): int
 {
-    return (int)scalar('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL', [$userId], 0);
+    static $cache = [];
+    if (isset($cache[$userId])) {
+        return $cache[$userId];
+    }
+    return $cache[$userId] = (int)scalar('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL', [$userId], 0);
 }
 
 /* ------------------------------------------------------------
