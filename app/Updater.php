@@ -20,7 +20,7 @@ class Updater
         'index.php', 'cron.php', 'install.php', 'README.md',
         'manifest.webmanifest', 'sw.js', 'VERSION',
     ];
-    private const ALLOWED_DIRS = ['app', 'assets', 'docs', 'sql'];
+    private const ALLOWED_DIRS = ['app', 'assets', 'docs', 'sql', 'phone'];
 
     public static function dir(): string
     {

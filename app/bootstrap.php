@@ -85,6 +85,43 @@ try {
     error_log('schema ensure failed: ' . $ex->getMessage());
 }
 
+/**
+ * 确保 /phone 入口存在。
+ *
+ * 更新包只允许写入 app/ 等目录，不能携带根目录的 phone/。
+ * 因此手机端控制器放在 app/phone/entry.php，这里在首次请求时补一个入口存根。
+ * 根目录不可写时静默跳过：根 index.php 的 /phone 兜底路由仍然可用。
+ */
+function ensure_phone_entry(): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    $dir = APP_ROOT . '/phone';
+    $file = $dir . '/index.php';
+    if (is_file($file)) {
+        return;
+    }
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        error_log('phone entry: cannot create ' . $dir);
+        return;
+    }
+    $stub = "<?php\n"
+        . "define('APP_ENTRY', true);\n"
+        . "require dirname(__DIR__) . '/app/phone/entry.php';\n";
+    if (@file_put_contents($file, $stub, LOCK_EX) === false) {
+        error_log('phone entry: cannot write ' . $file);
+    }
+}
+
+try {
+    ensure_phone_entry();
+} catch (Throwable $ex) {
+    error_log('phone entry failed: ' . $ex->getMessage());
+}
+
 // 登录后确定当前账本，并校验会话中的账本是否仍可访问
 if (PHP_SAPI !== 'cli' && Auth::check()) {
     try {

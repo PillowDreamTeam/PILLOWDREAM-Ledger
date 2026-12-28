@@ -501,7 +501,7 @@ function category_breakdown(int $userId, string $type, string $start, string $en
         $params[] = $accountId;
         $params[] = $accountId;
     }
-    $rows = all("SELECT COALESCE(c.name, '未分类') AS name, c.icon AS icon,
+    $rows = all("SELECT c.id AS category_id, COALESCE(c.name, '未分类') AS name, c.icon AS icon,
                         COALESCE(p.name, '') AS parent_name,
                         SUM(t.amount) AS total, COUNT(*) AS cnt
                  FROM transactions t

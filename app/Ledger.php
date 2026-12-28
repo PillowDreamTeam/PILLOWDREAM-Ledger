@@ -201,7 +201,7 @@ class Ledger
         $lid = (int)db()->lastInsertId();
         q('INSERT INTO ledger_members (ledger_id, user_id, role, created_at) VALUES (?,?,?,?)',
             [$lid, $userId, 'owner', now()]);
-        self::$ledgerCache[$lid] = null;
+        unset(self::$ledgerCache[$lid]);
         unset(self::$forUserCache[$userId]);
         if ($seed) {
             seed_ledger_data($lid, $userId);
